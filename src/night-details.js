@@ -1,3 +1,4 @@
+import {buildCruisers} from './cruisers.js';
 import * as THREE from 'three';
 import { geo, terrainHeight, inside, nearestWalk } from './geography.js';
 import { riverwalks } from './river-route.js';
@@ -28,7 +29,7 @@ export function buildNightDetails({box,put,mat,beam,panel,tex,TICK,NOINK}) {
       for(let d=7;d<L;d+=12) {
         const t=d/L,x=ax+dx*t,z=az+dz*t,y=ay+(by-ay)*t;
         const side=name==='nanan'?1:-1,px=x+nx*side*4.8,pz=z+nz*side*4.8;
-        if(Object.values(geo.lands).some(r=>inside(r,px,pz))) {
+        if(!(name==='yuzhong'&&px>292&&px<332&&pz>179&&pz<201)&&Object.values(geo.lands).some(r=>inside(r,px,pz))) {
           const h=terrainHeight(px,pz);
           box(.8,.23,.65,steel,px,h+.115,pz);
           box(.18,3.2,.18,trunk,px,h+1.9,pz);
@@ -59,19 +60,33 @@ export function buildNightDetails({box,put,mat,beam,panel,tex,TICK,NOINK}) {
       }
     }
   }
-  // River traffic is a readable scale cue in the long shot, with navigational
-  // running lights and restrained wake strips anchored to the boat.
-  const boatHull=mat('#253044'), boatCabin=mat('#56616b');
-  for(const [x,z,yaw,size] of [[376,319,-.34,1],[243,378,-.48,.8],[439,94,.05,1.1],[52,127,1.5,.65]]) {
-    box(16*size,.75,4.3*size,boatHull,x,.6,z,yaw);
-    box(11.5*size,1.6,3.3*size,boatCabin,x,1.7,z,yaw);
-    box(12*size,.15,3.6*size,warm,x,2.57,z,yaw);
-    for(let q=-4;q<=4;q+=1.5) {
-      const px=x+q*size*Math.cos(yaw),pz=z-q*size*Math.sin(yaw);
-      box(.9*size,.55,.06,bronze,px,1.8,pz+1.7*size,yaw);
+  // Follow the original low-water line inland. Small-scale bank stone,
+  // coping and the drainage notches are illustrative, not surveyed objects.
+  const shore=geo.lands.peninsula;
+  const facing=mat('#525454',{roughness:.85}),edge=mat('#89837b');
+  const light=mat('#ebb678',{emissive:'#ff943e',emissiveIntensity:.85});
+  for(let i=1;i<shore.length;i++){
+    const [ax,az]=shore[i-1],[bx,bz]=shore[i];
+    if(ax< -61||bx>100||az<20||bz<20||az>70||bz>70||bx<=ax)continue;
+    const length=Math.hypot(bx-ax,bz-az),yaw=Math.atan2(az-bz,bx-ax);
+    const pieces=Math.ceil(length/1.95),width=length/pieces;
+    for(let k=0;k<pieces;k++){
+      const t=(k+.5)/pieces,x=ax+(bx-ax)*t,z=az+(bz-az)*t;
+      box(width-.012,.34,.28,facing,x,1.08,z-.145,yaw);
+      box(width-.012,.073,.39,edge,x,1.27,z-.158,yaw);
+      if(k%5===1)box(.27,.056,.028,light,x,1.153,z+.011,yaw);
+      if(k%4===0){
+        box(.18,.41,.22,steel,x,1.47,z-.23,yaw);
+        box(.29,.09,.27,facing,x,1.67,z-.23,yaw);
+      }
     }
-    for(let q=0;q<6;q++) {
-      const wake=box(3+q,.012,.08,jade,x-11*size-q*1.4,.04,z+q*.16,yaw);NOINK.push(wake);
+    for(let j=0;j<4;j++){
+      const z=.32+j*.46,y=1.17+j*.15;
+      const a=[ax,y,az-z],b=[bx,y,bz-z];
+      box(length+.08,.28,.64,facing,(ax+bx)/2,y-.14,(az+bz)/2-z,yaw);
+      beam(a,b,.043,edge);
     }
   }
+  // River traffic shares a single indexed geometry and a 12-second motion loop.
+  buildCruisers(put,TICK);
 }

@@ -1,7 +1,9 @@
 import * as THREE from 'three';
-import {spindleTower,bridgeEdgeDetails,bridgeLandmarks} from './bridge-details.js';
+import {riverCliff} from './escarpment.js';
+import {spindleTower,bridgeEdgeDetails,bridgeLandmarks,qianStays} from './bridge-details.js';
 import { buildDistrict } from './district.js';
 import { buildFrontages } from './frontages.js';
+import { buildHongya } from './hongya.js';
 import { buildRivers } from './rivers.js';
 import { qiansimenX } from './geography.js';
 import { lowerQuay } from './river-route.js';
@@ -14,9 +16,27 @@ export function buildChongqing({ scene, box, mat, tex, put, rnd, TICK, NOINK, GL
   const before=new Set(scene.children);
   const wood = mat('#713837');
   const darkWood = mat('#342a3d');
-  const infill = mat('#b7a17e');
   const stone = mat('#49475b');
-  const cliff = ['#3b3b50','#4c485b','#585064','#534a53'].map(color => mat(color));
+  const cliff = ['#2f3433','#323536','#2b3538','#353535'].map(color=>riverCliff(mat(color,{roughness:.95})));
+  const strata=(seed)=>{
+    const rock=new THREE.DodecahedronGeometry(1,3),v=rock.attributes.position;
+    for(let i=0;i<v.count;i++){
+      const x=v.getX(i),y=v.getY(i),z=v.getZ(i);
+      const cut=.09*Math.cos(4.2*x+3.3*y+1.72*seed)*Math.sin(z*6.3-seed+3.22*y);
+      const r=.963+cut+.048*Math.sin(11.33*x+8.*y+z*3.1+seed);
+      v.setXYZ(i,x*r,y*.87+Math.sin(18*y+seed)*.027,z*r);
+    }
+    // Smooth the large rock facets while retaining sharp breaks in the strata.
+    rock.computeVertexNormals();
+    const normals=rock.attributes.normal,direction=new THREE.Vector3(),n=new THREE.Vector3();
+    for(let i=0;i<v.count;i++){
+      direction.fromBufferAttribute(v,i).normalize();
+      n.fromBufferAttribute(normals,i).lerp(direction,.65).normalize();
+      normals.setXYZ(i,n.x,n.y,n.z);
+    }
+    rock.userData.strata=true;
+    return rock;
+  };
   const leaf = ['#263f4a','#304e53','#38535b'].map(color => mat(color));
   const roof = mat('#302738');
   const gold = mat('#ffb353', { emissive:'#ff972f', emissiveIntensity:1.75 });
@@ -25,12 +45,8 @@ export function buildChongqing({ scene, box, mat, tex, put, rnd, TICK, NOINK, GL
   const redLight = mat('#e43759', { emissive:'#e52b48', emissiveIntensity:1.6 });
   const road = mat('#333845');
   const river = mat('#192d49', { emissive:'#101b34', emissiveIntensity:.42 });
+  river.name='river';
   const line = mat('#b4aaa6');
-  const windows = [
-    mat('#4e393d'), mat('#9b583c', {emissive:'#ff7f32',emissiveIntensity:.58}),
-    mat('#e69952', {emissive:'#ffab45',emissiveIntensity:1.12})
-  ];
-
   function beam(a, b, thickness, material, depth = thickness) {
     const start = new THREE.Vector3(...a), end = new THREE.Vector3(...b);
     const center = start.clone().lerp(end, .5);
@@ -64,94 +80,9 @@ export function buildChongqing({ scene, box, mat, tex, put, rnd, TICK, NOINK, GL
   }
   const frontages=buildFrontages({box,mat,put,panel,tex});
 
-  function pitchedRoof(x,y,z,w,d, tiled = false) {
-    const eave = .26, ridge = d*.24;
-    const points = [
-      [-w/2,eave,d/2], [0,-.25,d/2], [w/2,eave,d/2],
-      [w*.36,ridge,0], [0,ridge+.14,0], [-w*.36,ridge,0],
-      [-w/2,eave,-d/2], [0,-.25,-d/2], [w/2,eave,-d/2]
-    ].map(([a,b,c])=>[x+a,y+b,z+c]);
-    const triangles = [0,1,4,0,4,5,1,2,3,1,3,4,5,4,7,5,7,6,4,3,8,4,8,7,0,5,6,2,8,3];
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position',new THREE.Float32BufferAttribute(triangles.flatMap(i=>points[i]),3));
-    geometry.setAttribute('uv',new THREE.Float32BufferAttribute(triangles.flatMap(i=>[points[i][0], points[i][2]]),2));
-    geometry.computeVertexNormals();
-    put(new THREE.Mesh(geometry,tiled ? mat('#423448',{side:THREE.DoubleSide}) : roof),0,0,0);
-    for (const [a,b] of [[0,1],[1,2],[0,5],[5,4],[4,3],[3,2],[5,6],[3,8]]) {
-      beam(points[a],points[b],.13,gold);
-    }
-    for(const side of [-1,1]){
-      beam([x+side*w*.36,y+ridge,z],[x+side*w*.46,y+ridge+.30,z],.15,darkWood);
-      beam([x+side*w*.46,y+ridge+.30,z],[x+side*w*.50,y+ridge+.80,z],.12,gold);
-    }
-    if (!tiled) return;
-    const ribs = mat('#514056');
-    for (const [low, middle, right, highLeft, highMiddle, highRight] of [[0,1,2,5,4,3],[6,7,8,5,4,3]]) {
-      const intervals = Math.ceil(w / .55);
-      for (let i=1;i<intervals;i++) {
-        const u=i/intervals, t=(u*2)%1;
-        const [a,b,c,e] = u < .5 ? [low,middle,highLeft,highMiddle] : [middle,right,highMiddle,highRight];
-        const lerp = (start,end) => points[start].map((v,k)=>THREE.MathUtils.lerp(v,points[end][k],t));
-        const foot=lerp(a,b), ridge=lerp(c,e);
-        foot[1]+=.07;
-        ridge[1]+=.07;
-        beam(foot,ridge,.085,ribs);
-      }
-    }
-  }
-  roof.side = THREE.DoubleSide;
-
-  function gallery(x, base, front, width, depth, height, hasRoof = true, detailedRoof = false) {
-    const z=front-depth/2;
-    box(width,.42,depth+.85,stone,x,base+.21,z+.36);
-    box(width-.32,height-.43,depth-.45,infill,x,base+height*.51,z-.16);
-    for(const level of [.16,.86])box(width-.15,.13,.11,darkWood,x,base+height*level,front-.18);
-    district.block(x,z-.16,width-.32,depth-.45,base+.29,base+height);
-    const bays=Math.max(2,Math.round(width/2.2));
-    const bay=width/bays;
-    for(let i=0;i<=bays;i++){
-      const px=x-width/2+i*bay;
-      box(.21,height,.29,darkWood,px,base+height/2,front+.04);
-      box(.09,height*.82,.07,gold,px+.11,base+height/2,front+.2);
-      if(i===bays) continue;
-      const wx=px+bay*.5;
-      box(bay*.73,height*.57,.08,windows[Math.floor(rnd()*3)],wx,base+height*.56,front-.25);
-      for(const frac of [-.22,0,.22]) box(.055,height*.56,.055,darkWood,wx+bay*frac,base+height*.56,front-.18);
-      box(bay*.72,.07,.055,darkWood,wx,base+height*.61,front-.17);
-      box(bay*.98,.35,.13,wood,wx,base+.61,front+.45);
-    }
-    for (const side of [-1,1]) {
-      const sideX=x+side*(width/2-.07);
-      for(let p=1;p<depth-.9;p+=1.6){
-        box(.11,height*.56,1.04,windows[Math.floor(rnd()*3)],sideX,base+height*.56,front-p);
-        box(.16,height,.16,darkWood,sideX+side*.05,base+height*.5,front-p+.6);
-      }
-    }
-    const railZ=front+.63;
-    for(const h of [.58,1.19])box(width+.12,.07,.08,darkWood,x,base+h,railZ);
-    box(width+.12,.035,.045,gold,x,base+1.23,railZ+.035);
-    for(let i=0;i<bays;i++){
-      const px=x-width/2+(i+.5)*bay;
-      for(const d of [-.34,0,.34])box(.048,.53,.055,wood,px+d*bay,base+.9,railZ);
-      for(const side of [-1,1])beam([px,base+.62,railZ],[px+side*bay*.30,base+1.14,railZ],.045,wood);
-      if(hasRoof){
-        for(const side of [-1,1]){
-          const at=px+side*bay*.43;
-          for(let k=0;k<3;k++)box(.25+k*.16,.10,.34+k*.14,wood,at,base+height-.55+k*.13,front+.25+k*.10);
-        }
-        if(i%2===0){
-          box(.035,.25,.035,darkWood,px,base+height-.33,front+.68);
-          const light=put(new THREE.Mesh(new THREE.SphereGeometry(.22,10,7),redLight),px,base+height-.68,front+.68);
-          light.scale.set(1,1.28,1);
-          for(const h of [-.29,.29])box(.19,.055,.19,gold,px,base+height-.68+h,front+.68);
-          box(.035,.22,.035,amber,px,base+height-1.08,front+.68);
-        }
-      }
-    }
-    box(width+.2,.13,.14,gold,x,base+.39,front+.47);
-    if(hasRoof) pitchedRoof(x,base+height,front-depth*.5,width+1,depth+1.55,detailedRoof);
-    else box(width+.46,.32,depth+.7,darkWood,x,base+height,front-depth*.5);
-  }
+  const details=buildHongya({scene,mat,tex,district,rnd});
+  const {gallery,pitchedRoof}=details;
+  roof.side=THREE.DoubleSide;
 
   // From the river: Dai Jia Xiang is on the left, Hongyadong is layered into the
   // middle of the escarpment, and Qiansimen crosses out from its eastern side.
@@ -166,7 +97,7 @@ export function buildChongqing({ scene, box, mat, tex, put, rnd, TICK, NOINK, GL
     const behindHongya = x > -33 && x < 33;
     const front = (behindHongya ? -25 : -10) + 3.2*Math.sin(i*.2) + 3.1*Math.cos(i*.61);
     const high = 22 + 7*rnd()+3*Math.sin(i*.33);
-    const geometry = new THREE.DodecahedronGeometry(1,0);
+    const geometry = strata(i);
     const rock = put(new THREE.Mesh(geometry,cliff[i%cliff.length]),x,high*.4,front);
     rock.scale.set(7+rnd()*6,high*.83,6+rnd()*5);
     rock.rotation.set(.18*rnd(),rnd()*3,.5*(rnd()-.5));
@@ -214,61 +145,32 @@ export function buildChongqing({ scene, box, mat, tex, put, rnd, TICK, NOINK, GL
     beam([x-.5,.9,4],[x+.8,4.1,-.8],.19,wood);
   }
 
-  for(let x=-24;x<25;x+=2.4){
-    box(.14,3.0,.19,wood,x,4.25,4.75);
-    for(const side of [-1,1])beam([x,3.15,4.75],[x+side*.85,5.6,4.75],.095,darkWood);
-    box(2.1,.14,.4,wood,x,5.65,4.65);
-  }
-
-  panel('洪崖洞',-3,17.5,3.5,11.5,2.72,{bg:'#632739',subtitle:'重庆 · 洪崖洞民俗风貌区'});
+  details.marquee();
   panel('天成巷',24,19.8,.38,1.85,6,{vertical:true,bg:'#792939'});
-  panel('纸盐河巷',-21,8.88,4.59,4.4,.65,{bg:'#632739'});
   // Public identification and unlettered timber openings; no unverified chain-store names.
   for(const [x,w,title,subtitle] of [
     [-19,4.2,'游船售票中心','洪崖洞 · 两江游'],[-10,6.3,'游客接待中心','洪崖洞 1F'],
     [3.8,5.5,'洪崖洞民俗风貌区','嘉陵江滨江路 88 号'],[12,3.1,'',''],[18.2,5.4,'','']
-  ])frontages.storefront(frontages.face([x+w/2,4.08],[x-w/2,4.08],2.1),'hongya',title,subtitle);
+  ]){
+    details.storefront(x,w,false);
+    if(title)panel(title,x,3.76,4.27,Math.min(w*.94,4.4),.51,{bg:'#382822',fg:'#fff1ce',subtitle});
+  }
   for(const [x,w,title] of [[-17,3.2,'纸盐河巷'],[-10.8,5.3,''],[-3.8,3.9,''],[3.2,5.4,'']]){
-    frontages.storefront(frontages.face([x+w/2,4.31],[x-w/2,4.31],7.57),'hongya',title);
+    details.storefront(x,w,true);
+    if(title)panel(title,x,9.83,4.73,w*.79,.54,{bg:'#52261b',fg:'#ffd69b'});
   }
   // 2025 municipal archive photo: one orange-red 徐鼎盛 group at the right lower gallery.
-  // Stone arch, a side-hung vertical plaque and a broad glazed bay are distinct from timber shops.
-  const archStone=mat('#777566'), archDark=mat('#393b37');
-  const shopX=13.8,shopY=7.57,shopZ=4.40;
-  box(7.4,3.8,.14,archDark,shopX,shopY+1.85,shopZ);
-  for(const x of [shopX-2.5,shopX-.6,shopX+1.3,shopX+3.2]){
-    box(1.65,2.35,.09,windows[1],x,shopY+1.19,shopZ+.10);
-    for(const d of [-.78,0,.78])box(.045,2.39,.10,darkWood,x+d,shopY+1.18,shopZ+.17);
-    box(1.65,.065,.18,archStone,x,shopY+.07,shopZ+.19);
-  }
-  for(const x of [shopX-3.9,shopX-1.2])box(.32,2.15,.33,archStone,x,shopY+1.05,shopZ+.24);
-  const archMesh=put(new THREE.Mesh(new THREE.TorusGeometry(1.35,.17,6,24,Math.PI),archStone),shopX-2.55,shopY+2.02,shopZ+.25);
-  archMesh.scale.y=.76;
-  for(let i=0;i<9;i++){
-    const a=i/8*Math.PI;
-    box(.055,.28,.36,archDark,shopX-2.55+Math.cos(a)*1.35,shopY+2.02+Math.sin(a)*1.02,shopZ+.25,0,0,a-Math.PI/2);
-  }
-  panel('徐鼎盛',shopX+1.25,shopY+2.48,shopZ+.38,4.25,.42,{bg:'#3f211b',fg:'#ff641e',subtitle:'煎蒸'});
-  panel('徐鼎盛',shopX-4.25,shopY+1.72,shopZ+.37,.66,1.95,{vertical:true,bg:'#51241b',fg:'#ffa12d'});
-  for(let x=shopX-3.3;x<shopX+3.5;x+=.85){
-    box(.025,.25,.025,darkWood,x,shopY+3.77,shopZ+.68);
-    const lantern=put(new THREE.Mesh(new THREE.SphereGeometry(.18,8,6),redLight),x,shopY+3.53,shopZ+.68);lantern.scale.y=1.23;
-    box(.055,.16,.055,amber,x,shopY+3.26,shopZ+.68);
-  }
+  details.shop();
   panel('嘉滨路',-8,4.22,13.1,2.65,.63,{bg:'#245469',fg:'#eef2e5',subtitle:'JIALINGJIANG BINJIANG LU'});
   box(.105,2.35,.105,darkWood,-8,3.26,13.04);
-  panel('洪崖洞',-9,29.22,-29.97,6.2,1.22,{bg:'#562d33',subtitle:'沧白路入口 · 11F',angle:Math.PI});
+  panel('洪崖洞',-9,29.22,-29.97,3.48,1.22,{bg:'#361c18',subtitle:'沧白路入口 · 11F',angle:Math.PI});
   for(const x of [-12.45,-5.55]) {
     box(.44,3.8,.55,wood,x,27.96,-29.4);
     box(.67,.25,.68,stone,x,26.28,-29.4);
   }
   box(7.34,.15,2.31,stone,-9,26.04,-30.12);
   box(6.6,2.95,.29,darkWood,-9,27.59,-28.09);
-  for(const x of [-10.7,-9,-7.3]){
-    box(1.40,2.18,.055,windows[1],x,27.30,-28.258);
-    for(const offset of [-.43,0,.43]) box(.06,2.15,.071,wood,x+offset,27.30,-28.30);
-    for(const y of [26.63,27.84,28.35]) box(1.36,.07,.1,wood,x,y,-28.3);
-  }
+  details.upperGate();
   pitchedRoof(-9,29.83,-29.38,8.3,3.55,true);
   panel('沧白路',-12,28.3,-35.2,2.8,.64,{bg:'#245469',fg:'#eef2e5',subtitle:'CANGBAI LU'});
   box(.104,2.75,.102,darkWood,-12,27.4,-35.24);
@@ -299,7 +201,8 @@ export function buildChongqing({ scene, box, mat, tex, put, rnd, TICK, NOINK, GL
       box(.19,y-bottom,.21,darkWood,x,(y+bottom)/2,z+1.06);
       beam([x,bottom,z+1.05],[x,y-.32,z-2.6],.13,wood);
     }
-    beam([a[0],a[1]+.9,a[2]+.49],[b[0],b[1]+.9,b[2]+.49],.12,gold);
+    beam([a[0],a[1]+.9,a[2]+.49],[b[0],b[1]+.9,b[2]+.49],.095,darkWood);
+    beam([a[0],a[1]+.96,a[2]+.49],[b[0],b[1]+.96,b[2]+.49],.036,details.dim);
     beam([a[0],a[1]+.38,a[2]+.49],[b[0],b[1]+.38,b[2]+.49],.16,wood);
     for(let step=0;step<=run;step+=1.7){
       const t=step/run;
@@ -316,14 +219,11 @@ export function buildChongqing({ scene, box, mat, tex, put, rnd, TICK, NOINK, GL
   for(const {y,x0,x1,z,accessZ} of promenades) {
     const width=x1-x0, mid=(x0+x1)/2, outer=z+.995;
     box(width,.28,2.1,stone,mid,y-.14,z);
-    box(width,.11,.13,gold,mid,y+.92,outer);
-    for(let x=x0+.25;x<x1;x+=2.08) {
-      box(.10,.92,.10,darkWood,x,y+.46,outer);
-      box(.13,.38,.13,wood,x+.28,y+.19,outer);
-    }
+    details.rail(mid,y,outer,width);
     district.path([[x0,y,z],[x1,y,z],[x1,y,accessZ]],1.75);
     box(1.75,.28,Math.abs(z-accessZ)+.08,stone,x1,y-.14,(z+accessZ)/2);
     for(let x=x0+1.1;x<x1-4;x+=7.9) {
+      if(y>18 && Math.abs(x+3)<5.5) continue;
       const support=3.3;
       beam([x,y-support,z-2.4],[x,y-.19,z+.58],.16,darkWood);
     }
@@ -343,19 +243,24 @@ export function buildChongqing({ scene, box, mat, tex, put, rnd, TICK, NOINK, GL
   ];
   for (const {x,front,width,base,depth} of terrace) {
     const z=front-depth/2;
-    const rock=put(new THREE.Mesh(new THREE.DodecahedronGeometry(1,0),cliff[1]),x-3,base*.41,z-4,0,.26,.12);
-    rock.scale.set(width*.72,base*.72,depth*1.58);
+    const rock=put(new THREE.Mesh(strata(x),cliff[1]),x-3,base*.41,z-4,0,.26,.12);
+    rock.scale.set(width*.58,base*.56,depth*.89);
+    for(let i=0;i<6;i++){
+      const px=x+width*(i/5-.5)*.935;
+      box(.33,base-.08,.33,darkWood,px,base*.5,front-.24);
+      beam([px,base*.48,front-.24],[px,base-.05,front-4],.22,wood);
+      if(i<5)beam([px,base*.68,front-.24],[px+width*.187,base,front-.24],.19,darkWood);
+      put(new THREE.Mesh(new THREE.IcosahedronGeometry(1,1),leaf[i%3]),px,.42*base,front-1.74).scale.set(2.2,3.56,2.21);
+    }
     gallery(x,base,front,width,depth,3.5,false);
     pitchedRoof(x,base+3.5,z,width+2.8,depth+3.4,true);
     box(width+1.25,.26,1.8,wood,x,base+.28,front+.6);
     for(let offset=-width/2+1.3;offset<width/2;offset+=2.8) {
       const px=x+offset;
-      box(.17,1.6,.20,darkWood,px,base+3,front+.82);
-      box(.46,.61,.45,amber,px,base+2.35,front+.82);
-      box(.50,.09,.49,wood,px,base+2.68,front+.82);
-      box(.50,.09,.49,wood,px,base+2.02,front+.82);
+      details.lantern(px,base+3.39,front+1.17,1.34,.38);
     }
   }
+  details.finish();
   panel('戴家巷',-80,20.38,31.13,7.8,1.82,{bg:'#34545f',fg:'#ffd8a2'});
 
   const treeG=new THREE.IcosahedronGeometry(1,1);
@@ -366,11 +271,21 @@ export function buildChongqing({ scene, box, mat, tex, put, rnd, TICK, NOINK, GL
     const y=onCliff ? (z>5 ? 4 : 12)+rnd()*10 : 28+rnd()*6;
     const s=.85+rnd()*2.3;
     const rotation=rnd()*3;
-    if(z < -17) continue;
-    box(.2,2,.2,darkWood,x,y-.4,z);
+    if(z < -17 || z>1 || Math.abs(x)<32) continue;
+    box(.2,y-1.25,.2,darkWood,x,(y+3.05)/2,z);
     put(new THREE.Mesh(treeG,leaf[i%3]),x,y+.9,z,0,rotation).scale.set(s,s*1.22,s*.9);
   }
 
+  // Vegetation along the riverward face of the wooded bluff.
+  for(let i=0;i<133;i++){
+    const sign=i%2?-1:1;
+    const x=sign*(32.5+((i*1.382+i*i*.376)%104));
+    const y=8.4+5.1*(Math.sin(i*2.2)+1)+3.6*Math.cos(.43*x);
+    const z=-1.25+2.9*Math.sin(.31*x+1)-.22*(y-15);
+    const r=1.18+.77*Math.cos(i*1.1);
+    beam([x,.75*y-1,z-1.3],[x,y,z],.16,darkWood);
+    put(new THREE.Mesh(treeG,leaf[i%3]),x,y,z).scale.set(r*1.48,r*1.66,r*1.41);
+  }
   // Concrete pylons and cable fan. Longitudinal axis turns out across the water.
   const bx = qiansimenX;
   const bridgeDeck = 27;
@@ -384,9 +299,9 @@ export function buildChongqing({ scene, box, mat, tex, put, rnd, TICK, NOINK, GL
     for(const side of [-1,1]){
       const px=bx(z)+side*3.8;
       box(.24,.35,4.2,redLight,px,bridgeDeck-.33,z,bridgeAngle);
-      box(.27,.2,4.2,red,px,bridgeDeck-3,z,bridgeAngle);
-      beam([px,bridgeDeck-.52,z-2],[px-1.612,bridgeDeck-2.92,z+2],.22,red);
-      beam([px,bridgeDeck-.52,z+2],[px+1.612,bridgeDeck-2.92,z-2],.15,redSteel);
+      box(.27,.2,4.36,red,px,bridgeDeck-3,z,bridgeAngle);
+      beam([bx(z-2)+side*3.8,bridgeDeck-.52,z-2],[bx(z+2)+side*3.8,bridgeDeck-2.92,z+2],.22,red);
+      beam([bx(z+2)+side*3.8,bridgeDeck-.52,z+2],[bx(z-2)+side*3.8,bridgeDeck-2.92,z-2],.15,redSteel);
       box(.13,.12,4.24,gold,px,bridgeDeck+.5,z,bridgeAngle);
     }
   }
@@ -410,16 +325,14 @@ export function buildChongqing({ scene, box, mat, tex, put, rnd, TICK, NOINK, GL
   }
   const coreObjects=scene.children.filter(o=>!before.has(o));
   calibrateCoreObjects(coreObjects);
+  before.clear();
+  coreObjects.length=0;
   // Single mapped pylon; create in survey world heights after core calibration.
   const qianCenter=bridgeLandmarks.qiansimen.pylons[0];
   const qianAxis=new THREE.Vector2(-.40226658,1).normalize();
   const deckY=coreHeight(27.25),towerTop=56;
   spindleTower({put,beam,mat,center:qianCenter,deck:deckY,top:towerTop,axis:qianAxis.toArray(),halfWidth:4.8});
-  for(const direction of [-1,1])for(let i=0;i<16;i++){
-    const z=qianCenter[1]+direction*(12+i*5.6);
-    beam([qianCenter[0],towerTop-2.3-i*.46,qianCenter[1]],[bx(z),deckY+.16,z],.075,redLight);
-    box(.21,.24,.24,wood,bx(z),deckY+.15,z);
-  }
+  qianStays({put,beam,box,bx,qianCenter,deckY,towerTop,redLight,wood});
   bridgeEdgeDetails({box,beam,mat,point:z=>[bx(z),deckY,z],start:0,end:285,halfWidth:3.8});
 
   buildDistrict({mat,box,put,tex,beam,panel,district:worldDistrict,frontages});
@@ -454,17 +367,7 @@ export function buildChongqing({ scene, box, mat, tex, put, rnd, TICK, NOINK, GL
     boat.position.y=.12+.08*Math.sin(t*Math.PI*4);
   });
 
-  // The upstream wet-surface pass handles ripples and reflectivity. Warm
-  // streaks under the complex help its lamps read in the wide river view.
-  const ripple = ['#ad613c','#ca823e','#7e5367','#a83856'].map(color =>
-    new THREE.MeshBasicMaterial({color,transparent:true,opacity:.26,depthWrite:false}));
-  for(let i=0;i<84;i++){
-    const z=16+rnd()*76;
-    const x=i%6===0 ? bx(z)+5*(rnd()-.5) : -10+(rnd()-.5)*(56+z*.56);
-    const m=put(new THREE.Mesh(new THREE.PlaneGeometry(.23+rnd()*1.6,.1+rnd()*.48),ripple[i%4]),x,.015,z,-Math.PI/2);
-    m.castShadow=false; m.receiveShadow=false; m.userData.noMerge=true;m.userData.worldElevation=true;
-    NOINK.push(m); GLOW.push(m);
-  }
   calibrateCoreObjects(scene.children.filter(o=>!afterWorld.has(o)));
+  afterWorld.clear();
   buildTransport({scene,box,put,mat,tex,beam,panel,district:worldDistrict,TICK,NOINK});
 }

@@ -2,6 +2,7 @@ import { coreHeight, EYE_HEIGHT } from '../data/site-survey.js';
 import { coreGround } from './geography.js';
 import { buildingSurvey } from '../data/building-survey.js';
 import * as THREE from 'three';
+import {skyline} from './skyline.js';
 import { buildings, streets } from '../data/hongyadong.js';
 import { alleyBuildings } from './frontages.js';
 import {waterfrontHeightOverrides} from '../data/waterfront-survey.js';
@@ -77,45 +78,16 @@ export function createDistrict() {
 }
 
 export function buildDistrict({ mat, box, put, tex, beam, panel, district, frontages }) {
-  const wallColors=['#635763','#5b6276','#66505c','#5a5156','#525a70','#6d6262','#526477','#756964'];
-  const residents=['#80634b','#ad824f','#9c795b','#b4784d','#b58a58','#926873','#94aebd'];
+  const fabric=skyline(put,mat);
   const slab=mat('#494652');
   const pavement=mat('#51505a');
   const asphalt=mat('#343742');
   const line=mat('#84776d');
   const steel=mat('#2b3041');
   const gold=mat('#ffc688',{emissive:'#ff9f50',emissiveIntensity:.85});
-  const modern=mat('#373b50');
   const red=['#702b3f','#8b3548','#ac4351','#7c344a'].map(color=>mat(color));
   const gloss=mat('#b23d49',{emissive:'#e33a48',emissiveIntensity:.48});
   const shopColors=['#6e473b','#433a5a','#346166','#9a613d'];
-  const wallMaterial = wallColors.map((color,index)=>new THREE.MeshBasicMaterial({map:tex(96,96,(ctx,w,h)=>{
-    ctx.fillStyle=color; ctx.fillRect(0,0,w,h);
-    const high=index===6||index===7;
-    ctx.fillStyle=high?'#242e48':'#313244';
-    ctx.fillRect(17,19,62,49);
-    if ((index%3)!==0) {
-      ctx.fillStyle=residents[index];
-      ctx.fillRect(20,22,56,43);
-    }
-    ctx.fillStyle='#323146';
-    ctx.fillRect(47,19,3,49);
-    ctx.fillRect(17,40,62,2);
-    ctx.fillStyle='#938081';
-    ctx.fillRect(14,68,68,2);
-    if (!high) {
-      ctx.fillStyle='#4f454d';
-      ctx.fillRect(10,74,76,2);
-      ctx.fillRect(10,79,76,2);
-    }
-  })}));
-  const darkWindows=wallColors.map(color=>new THREE.MeshBasicMaterial({map:tex(64,64,(ctx,w,h)=>{
-    ctx.fillStyle=color; ctx.fillRect(0,0,w,h);
-    ctx.fillStyle='#313244'; ctx.fillRect(11,12,42,33);
-    ctx.fillStyle='#504755'; ctx.fillRect(9,46,46,2);
-    ctx.fillStyle='#5d5561'; ctx.fillRect(31,12,2,33);
-  })}));
-
   function outline(path, ring) {
     ring.forEach(([x,z],index)=>index ? path.lineTo(x,-z) : path.moveTo(x,-z));
     path.closePath();
@@ -134,14 +106,6 @@ export function buildDistrict({ mat, box, put, tex, beam, panel, district, front
     g.setIndex([0,1,2,0,2,3]); g.computeVertexNormals();
     material.side=THREE.DoubleSide;
     put(new THREE.Mesh(g,material),0,0,0);
-  }
-  function simpleRoof(ring,y,materials) {
-    const xs=ring.map(p=>p[0]), zs=ring.map(p=>p[1]);
-    const w=Math.max(...xs)-Math.min(...xs), d=Math.max(...zs)-Math.min(...zs);
-    const x=(Math.max(...xs)+Math.min(...xs))/2, z=(Math.max(...zs)+Math.min(...zs))/2;
-    box(w*.26,1.12,d*.29,materials,x,y+.58,z);
-    box(w*.30,.14,d*.33,slab,x,y+1.2,z);
-    if (w>10 && d>9) box(.06,2.3,.06,steel,x,y+2.25,z);
   }
   function oldStreetRoof(rings,y,id) {
     const ring=rings[0];
@@ -195,19 +159,19 @@ export function buildDistrict({ mat, box, put, tex, beam, panel, district, front
     const foundation = cz > -17 ? (cz > 13 ? -.4 : coreHeight(2.11)) : Math.min(base,...ring.map(([x,z])=>coreGround(x,z)))-.12;
     district.polygon(rings,foundation,base+height+1.3);
     const signature=id===412612156, tall=height>=27, floors=Math.max(2,(revised ? Math.round(height/1.155) : Number(surveyed?.levels))||Math.round(height/(tall?1.25:1.1)));
-    const palette=(kind==='residential' ? id%6 : id)%wallMaterial.length;
     const detail=alleyBuildings[id];
     const clockwise=ring.reduce((sum,[x,z],i)=>{
       const [nx,nz]=ring[(i+1)%ring.length];
       return sum+x*nz-z*nx;
     },0)<0;
-    surface(rings,base+height, tall ? modern : slab);
+    if (detail || signature) surface(rings,base+height,slab);
+    else fabric.add({rings:clockwise?rings:rings.map(r=>r.slice().reverse()),
+                     core:true,base,bottom:foundation,top:base+height,heightMeters:height/.35,
+                     x:cx,z:cz,seed:id,kind,name,floors,detailed:cz>-105});
     ring.forEach((p,index)=>{
       const q=ring[(index+1)%ring.length], dist=Math.hypot(p[0]-q[0],p[1]-q[1]);
       if (dist<.06) return;
-      if (foundation < base) wall(p,q,foundation,base-foundation,slab,1,1);
-      const facade=(palette+index*3)%wallMaterial.length;
-      const cells=Math.max(1,Math.round(dist/(tall?2.6:2.1)));
+      if ((detail || signature) && foundation < base) wall(p,q,foundation,base-foundation,slab,1,1);
       if(detail){
         const material=frontages.materials[index===2&&id===809713527?'brick':detail.wall];
         wall(p,q,base,height,material,Math.max(1,dist/2.25),height/2.6);
@@ -215,15 +179,10 @@ export function buildDistrict({ mat, box, put, tex, beam, panel, district, front
         beam([p[0],base+height+.13,p[1]],[q[0],base+height+.13,q[1]],.32,slab);
         return;
       }
-      // Subdivide long faces so adjacent flats have different illuminated windows.
-      for(let cell=0;cell<cells;cell++){
-        const a=p.map((v,i)=>THREE.MathUtils.lerp(v,q[i],cell/cells));
-        const b=p.map((v,i)=>THREE.MathUtils.lerp(v,q[i],(cell+1)/cells));
-        const lit=(id*3+index*17+cell*13)%11<6;
-        const material=signature ? red[index%red.length] : lit ? wallMaterial[(facade+cell%3)%8] : darkWindows[facade];
-        wall(a,b,base,height,material,1,floors);
+      if(signature){
+        wall(p,q,base,height,red[index%red.length],1,floors);
+        beam([p[0],base+height+.06,p[1]],[q[0],base+height+.06,q[1]],.23,slab);
       }
-      beam([p[0],base+height+.06,p[1]],[q[0],base+height+.06,q[1]],.23,slab);
       const dx=q[0]-p[0],dz=q[1]-p[1], yaw=Math.atan2(dx,dz)-Math.PI/2;
       if (!tall && dist>4 && cz<-16 && (index+id)%3===0) {
         const x=(p[0]+q[0])/2,z=(p[1]+q[1])/2;
@@ -232,17 +191,18 @@ export function buildDistrict({ mat, box, put, tex, beam, panel, district, front
         box(Math.min(dist*.53,6),.32,.26,gold,x,base+2.31,z,yaw);
       }
     });
-    rings.slice(1).forEach(hole=>hole.forEach((p,i)=>{
-      wall(p,hole[(i+1)%hole.length],base,height,darkWindows[palette],3,floors);
+    if(signature||detail)rings.slice(1).forEach(hole=>hole.forEach((p,i)=>{
+      wall(p,hole[(i+1)%hole.length],base,height,slab,3,floors);
     }));
     if(signature) cathay(base+height);
     else if(detail) oldStreetRoof(rings,base+height,id);
-    else if(rings.length===1) simpleRoof(ring,base+height,tall?modern:slab);
     if(name && id!==412612156 && height<32) {
       const front=Math.max(...ring.map(p=>p[1]));
       panel(name,cx,base+height+1,front+.25,Math.min(8,name.length*1.5),1.05,{bg:'#45425a'});
     }
   }
+
+  fabric.flush();
 
   function junction(x,z,width) {
     const mesh=put(new THREE.Mesh(new THREE.CircleGeometry(width*.5,10),asphalt),x,coreGround(x,z)+.045,z,-Math.PI/2);

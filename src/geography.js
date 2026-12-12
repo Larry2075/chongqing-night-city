@@ -49,6 +49,13 @@ export function terrainHeight(x,z) {
     h=levels.jiabin-.08+(coreGround(x,z)-levels.jiabin+.08)*cliff;
     if(z<-17&&z>-177&&x>-169&&x<136)return coreGround(x,z);
   }
+  // A coarse DEM sample over the cliff can include the upper city. The exposed
+  // layback here is riverward of Jiabin Road and below that surveyed terrace.
+  if(x>-82 && x<90 && z>=15 && z<55){
+    const edge=smooth(Math.min((x+82)/28,(90-x)/30,(55-z)/17));
+    const cap=levels.jiabin-.08-2.6*smooth((z-15)/12);
+    h+=(Math.min(cap,h)-h)*edge;
+  }
   // Actual graded platforms replace the old rectangular, nearly river-level cut.
   if(x>207&&x<360&&z>44&&z<216) {
     const edge=Math.min(x-207,360-x,z-44,216-z),t=smooth(edge/10);

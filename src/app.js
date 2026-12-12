@@ -63,8 +63,8 @@ try {
     } else {
       renderScene(time);
       const chapter=time<1250||time>=11250 ? 0 : time<4750 ? 1 : time<6600 ? 2 : 3;
-      phase=time>=8550&&time<11250 ? '拉远 · 回到插画' : [
-        '长焦 · 夜景插画','推近 · 戴家巷屋檐','抬升 · 洪崖洞','广角 · 嘉陵江与千厮门大桥'
+      phase=time>=8550&&time<11250 ? '拉远 · 回望江岸' : [
+        '江上 · 洪崖洞夜色','推近 · 戴家巷屋檐','抬升 · 洪崖洞','广角 · 嘉陵江与千厮门大桥'
       ][chapter];
       chapters.forEach((button,index)=>button.setAttribute('aria-pressed',String(chapter===index)));
     }
@@ -142,7 +142,11 @@ try {
     explore.stop();
   });
   const query=new URLSearchParams(location.search);
-  if(query.has('flight')) switchView('flight');
+  if(query.has('flight')) {
+    const seconds=Number(query.get('t'));
+    if(Number.isFinite(seconds)) savedTime.flight=seconds*1000;
+    switchView('flight');
+  }
   else if(query.has('explore')) switchView('explore',query.get('place'));
   else if (!matchMedia('(prefers-reduced-motion: reduce)').matches) setPlaying(true);
 } catch (error) {

@@ -12,7 +12,7 @@ export const locations = {
   upper:{x:-9,y:26.06,z:-35,yaw:Math.PI,pitch:.13,mode:'walk'},
   hongyaShop:{label:'洪崖洞 · 临江门头',description:'石拱、横竖招牌与木构廊檐',x:13.8,y:coreHeight(7.57)+1.2,z:10.7,yaw:0,pitch:.13,mode:'fly',fov:65},
   terrace:{x:-10.7,y:7.57,z:6.56,yaw:-.53,pitch:.16,mode:'walk'},
-  bridge:{x:qiansimenX(78),y:27.25,z:78,yaw:-.38,pitch:-.06,mode:'walk'},
+  bridge:{x:qiansimenX(78)-3.12,y:27.25,z:78,yaw:.115,pitch:-.052,mode:'walk'},
   sky:{x:-46,y:86,z:115,yaw:-.41,pitch:-.27,mode:'fly'},
   city:{label:'两江沿岸 · 全域建筑',description:'卫星影像轮廓与地图建筑覆盖',x:-270,y:210,z:520,yaw:-.858,pitch:-.33,mode:'fly',fov:68},
   railView:{label:'千厮门大桥 · 6 号线',description:'上层汽车 · 下层双线轨道',x:21,y:20.2,z:115,yaw:2.137,pitch:-.045,mode:'fly',fov:63},

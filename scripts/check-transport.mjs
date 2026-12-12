@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {buildTransport,trainRoutes,transportRoutes,transportStats,railLevel} from '../src/transport.js';
-import {coreHeight} from '../data/site-survey.js';
+import {coreHeight,levels} from '../data/site-survey.js';
 import {archDeck} from '../src/river-route.js';
 import {placeRiverFlight,line6Shot} from '../src/river-flight.js';
 const TICK=[],scene=new THREE.Scene();
 const model=buildTransport({scene,TICK,NOINK:[],put:m=>m,box:()=>new THREE.Mesh(),beam:()=>new THREE.Mesh(),panel:()=>{},mat:color=>new THREE.MeshBasicMaterial({color})});
 assert.equal(trainRoutes.length,6);
+// The two lanes along the quay must not inherit the minimum height of a bridge.
+for(const id of ['osm-672167672-0','osm-831047009-0']){
+ const section=transportRoutes.find(road=>road.id===id);
+ assert(section?.path.points.length>1 && section.path.points.every(([,y])=>Math.abs(y-levels.jiabin)<.1),
+   'Jiabin Road should meet the Hongyadong ground floor');
+}
 assert.equal(transportRoutes.filter(r=>r.name==='朝天门大桥下层'&&r.lanes===1).length,2);
 for(const route of trainRoutes){
  assert(route.visible.length>0);

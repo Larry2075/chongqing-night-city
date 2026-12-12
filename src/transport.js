@@ -21,7 +21,10 @@ function roadPoints(road) {
   const key=roadBridge(road),lower=road.name.includes('下层');
   const ends=road.points.filter((_,i)=>i===0||i===road.points.length-1);
   const bridgeY=road.bridge?Math.max(14,...ends.map(([x,z])=>terrainHeight(x,z)+.8)):0;
-  const h=(x,z)=>key==='chaotianmen'?archDeck(x)-(lower?4.9:0)+.035:key==='qiansimen'?coreHeight(27.25)+.035:key==='dongshuimen'?23.035:
+  // These OSM bridge ways are the cantilevered lanes along the quay.
+  // Their western end meets Jiabin Road, not the upper cross-river deck.
+  const promenade=road.bridge&&road.name==='嘉陵江滨江路';
+  const h=(x,z)=>promenade?levels.jiabin+.025+1.12*clamp((x-41)/141,0,1):key==='chaotianmen'?archDeck(x)-(lower?4.9:0)+.035:key==='qiansimen'?coreHeight(27.25)+.035:key==='dongshuimen'?23.035:
     road.bridge?bridgeY:(x>-169&&x<136&&z<-17&&z>-177?coreGround(x,z):terrainHeight(x,z))+.055;
   const out=[];
   for(let i=1;i<road.points.length;i++) {
@@ -48,6 +51,8 @@ export const transportStats={roadSegments:network.roads.length,tracks:trainRoute
 export function buildTransport({scene,put,box,mat,beam,panel,TICK,NOINK}) {
   const asphalt=mat('#28313c'),paint=mat('#a8a797'),steel=mat('#55616d'),concrete=mat('#3f4651');
   const roadVertices=[],markVertices=[];
+  const lamp=mat('#fff4d8',{emissive:'#ffd692',emissiveIntensity:3.7});
+  const edgeLight=mat('#b28052',{emissive:'#efab60',emissiveIntensity:.49});
   function strip(out,a,b,width,offset=0,dy=0) {
     const dx=b[0]-a[0],dz=b[2]-a[2],L=Math.hypot(dx,dz);if(!L)return;
     const nx=-dz/L,nz=dx/L;
@@ -64,6 +69,20 @@ export function buildTransport({scene,put,box,mat,beam,panel,TICK,NOINK}) {
       if(!road.key&&x>-170&&x<145&&z>-177&&z<16)continue;
       strip(roadVertices,a,b,width+.18);
       if(i%3===0&&road.kind!=='residential')for(let lane=1;lane<road.lanes;lane++)strip(markVertices,a,b,.027,lane*1.225-width/2,.009);
+      if(road.bridge&&road.name==='嘉陵江滨江路'){
+        const length=Math.hypot(b[0]-a[0],b[2]-a[2]),dir=(b[0]-a[0])>=0?1:-1;
+        const nx=dir*(a[2]-b[2])/length,nz=dir*(b[0]-a[0])/length;
+        const rim=(point,h,off=width*.5+.08)=>[point[0]+nx*off,point[1]+h,point[2]+nz*off];
+        box(length+.05,.38,width+.18,concrete,x,(a[1]+b[1])*.5-.195,z,Math.atan2(a[2]-b[2],b[0]-a[0]));
+        beam(rim(a,.134),rim(b,.134),.23,concrete,.13);
+        beam(rim(a,.32),rim(b,.32),.052,steel);
+        beam(rim(a,-.14,width*.5+.14),rim(b,-.14,width*.5+.14),.048,edgeLight);
+        if(i%6===1){
+          beam(rim(a,.08),rim(a,2.76),.05,steel);
+          beam(rim(a,2.76),rim(a,2.88,.56),.069,steel);
+          box(.28,.058,.13,lamp,...rim(a,2.84,.59));
+        }
+      }
       if(road.bridge&&i%10===0&&!road.key){
         const ground=Object.values(geo.lands).some(r=>inside(r,x,z))?terrainHeight(x,z):0;
         if(a[1]-ground>1)box(.55,a[1]-ground,.55,concrete,x,(a[1]+ground)/2,z);
@@ -126,8 +145,9 @@ export function buildTransport({scene,put,box,mat,beam,panel,TICK,NOINK}) {
     }
   }
   transportStats.cars=cars.length;
-  const body=component([[0,.29,0,1.55,.36,.64]],white,cars.length);
-  const roofs=component([[-.12,.54,0,.83,.22,.55]],glass,cars.length);
+  const body=component([[0,.287,0,1.55,.247,.622],[-.062,.432,0,1.03,.086,.609],
+      [-.08,.609,0,.632,.045,.51],[.718,.392,0,.115,.052,.588]],white,cars.length);
+  const roofs=component([[-.08,.52,0,.774,.151,.561],[-.08,.487,0,.883,.084,.565]],glass,cars.length);
   const wheels=component([[-.49,.145,-.32,.23,.25,.10],[.48,.145,-.32,.23,.25,.10],[-.49,.145,.32,.23,.25,.10],[.48,.145,.32,.23,.25,.10]],rubber,cars.length);
   const front=component([[.79,.29,-.20,.035,.09,.13],[.79,.29,.20,.035,.09,.13]],head,cars.length);
   const rear=component([[-.79,.30,-.22,.035,.08,.12],[-.79,.30,.22,.035,.08,.12]],tail,cars.length);
@@ -135,7 +155,7 @@ export function buildTransport({scene,put,box,mat,beam,panel,TICK,NOINK}) {
   const colours=['#d6d4c6','#ddb942','#59929d','#834d55','#5873a1','#b7c2c9'];
   cars.forEach((c,i)=>body.setColorAt(i,new THREE.Color(colours[i%colours.length])));
   const trainPaint=mat('#e2e6e7',{emissive:'#a7b8c6',emissiveIntensity:.24});
-  const trainGlass=mat('#71929a',{emissive:'#b8d8d7',emissiveIntensity:.85});
+  const trainGlass=mat('#486272',{emissive:'#a6d0c2',emissiveIntensity:.63});
   const trainBody=component([[0,.80,0,6.65,1.02,.98]],trainPaint,36);
   const trainRoof=component([[0,1.35,0,6.55,.12,1.01]],steel,36);
   const windowParts=[];for(const side of [-1,1])for(let x=-2.65;x<3;x+=.73)windowParts.push([x,.97,side*.495,.54,.38,.018]);
@@ -145,6 +165,10 @@ export function buildTransport({scene,put,box,mat,beam,panel,TICK,NOINK}) {
   for(const side of [-1,1])for(const x of [-2.25,-.75,.75,2.25]){
     for(const dx of [-.24,0,.24])doorParts.push([x+dx,.81,side*.512,.035,.96,.022]);
     doorParts.push([x,.34,side*.512,.51,.035,.022]);
+  }
+  for(const side of [-1,1]){
+    doorParts.push([0,1.204,side*.508,6.59,.038,.038],[0,.36,side*.511,6.59,.038,.034]);
+    for(let x=-2.65;x<3;x+=.73)doorParts.push([x+.035,.98,side*.511,.021,.374,.026]);
   }
   const trainDoors=component(doorParts,steel,36);
   const stripe6=component([[0,.61,-.497,6.66,.14,.018],[0,.61,.497,6.66,.14,.018]],pink,36);

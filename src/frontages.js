@@ -18,7 +18,25 @@ export function buildFrontages({box,mat,put,panel,tex}) {
   const black=mat('#26242c'), timber=mat('#513636'), walnut=mat('#784d3a');
   const green=mat('#285c53'), iron=mat('#3e454f'), sill=mat('#8a8180');
   const glass=mat('#56505c',{emissive:'#302840',emissiveIntensity:.65});
-  const warm=mat('#d8904f',{emissive:'#ee9a45',emissiveIntensity:.70});
+  const room=tex(192,256,(c,w,h)=>{
+    const g=c.createLinearGradient(0,0,0,h);
+    for(const [y,color] of [[0,'#3d211a'],[.19,'#f4b76c'],[.28,'#fff2c5'],[.56,'#bc7443'],[.7,'#503025'],[1,'#171f20']])g.addColorStop(y,color);
+    c.fillStyle=g;c.fillRect(0,0,w,h);
+    for(let row=0;row<2;row++){
+      for(let i=0;i<15;i++){
+        c.fillStyle=['#563527','#8a3422','#dd9d56','#d5c495','#4b625b'][(row*7+i*i+3*i)%5];
+        const b=10+12*Math.cos(i*7.64+row);
+        c.fillRect(i*13,145+row*38-b,10,b+6);
+      }
+      c.fillStyle='#342525';c.fillRect(0,150+row*38,w,6);
+      c.fillStyle='#ffce8f';c.fillRect(0,150+row*38,w,1);
+    }
+    c.fillStyle='#62442d';c.fillRect(63,0,2,59);
+    c.fillStyle='#ffefbc';c.fillRect(38,59,56,8);
+    c.fillStyle='#d5f7ff26';c.beginPath();c.moveTo(0,60);c.lineTo(0,190);c.lineTo(170,0);c.lineTo(57,0);c.fill();
+    for(let i=0;i<32;i++){c.fillStyle='#e6e8ff10';c.fillRect((i*79)%192,17*i%246,1,19+i%9);}
+  });
+  const warm=mat('#d8a375',{map:room,emissive:'#ffe6bc',emissiveMap:room,emissiveIntensity:.84});
   const red=mat('#af3639'), cream=mat('#f4d6c9'), pink=mat('#d97a92');
   const pot=mat('#824441'), leaf=mat('#3a6150'), neon=mat('#f8bd7a',{emissive:'#ff9349',emissiveIntensity:1});
   const body = new THREE.SphereGeometry(1,11,7);
