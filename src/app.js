@@ -1,10 +1,11 @@
+import {dusk} from './atmosphere.js';
 import {flightChapters,flightDuration} from './river-flight.js';
 
 const byId=id=>document.getElementById(id);
 const play=byId('play'),playShape=byId('play-shape'),fullscreen=byId('fullscreen');
 const viewer=byId('viewer'),scrub=byId('scrub'),timer=byId('timer'),shotName=byId('shot-name');
 const status=byId('status'),canvas=byId('gl'),track=document.querySelector('.track');
-const tabs={watch:byId('watch-tab'),flight:byId('flight-tab'),explore:byId('explore-tab')};
+const tabs={watch:byId('watch-tab'),flight:byId('flight-tab'),explore:byId('explore-tab'),drive:byId('drive-tab')};
 const watchNav=byId('watch-chapters'),flightNav=byId('flight-chapters');
 const chapters=Array.from(watchNav.querySelectorAll('button'));
 const where=byId('where'),exploreControls=byId('explore-controls');
@@ -27,6 +28,24 @@ try {
     import('./scene.js'),import('./explore.js')
   ]);
   const explore=setupExplore(canvas,exploreControls,district,renderExplore);
+  let driving,loading;
+  async function beginDrive(options){
+    try{
+      status.textContent='正在驶入山城…';status.hidden=false;
+      loading??=import('./drive.js');
+      const {setupDrive}=await loading;
+      if(view!=='drive')return;
+      driving??=setupDrive(canvas,district,renderExplore,place=>switchView('explore',place));
+      driving.start(options);
+      status.hidden=true;
+    }catch(error){
+      console.error(error);loading=null;
+      if(view==='drive'){
+        status.textContent='驾驶未能加载，切换到其他模式后可重试。';
+        status.hidden=false;
+      }
+    }
+  }
   const savedTime={watch:0,flight:0};
   let view,time=0,playing=false,nextDraw=0,startTime=0,frame,activeChapter,stamp;
   const total=()=>view==='flight'?flightDuration:duration;
@@ -101,20 +120,22 @@ try {
       frame=requestAnimationFrame(animate);
     }
   }
-  function switchView(next,place){
+  async function switchView(next,place){
     if(view===next)return;
-    if(view&&view!=='explore')savedTime[view]=time;
+    if(view in savedTime)savedTime[view]=time;
     setPlaying(false);
-    explore.stop();
+    if(next==='drive'&&view==='explore'&&!place)place={point:explore.point()};
+    explore.stop();driving?.stop();status.hidden=true;
     view=next;
-    const free=view==='explore';
+    const free=view==='explore',drive=view==='drive';
     document.body.dataset.view=view;
     for(const [key,button] of Object.entries(tabs))button.setAttribute('aria-pressed',String(key===view));
-    play.hidden=track.hidden=free;
+    play.hidden=track.hidden=free||drive;
     watchNav.hidden=view!=='watch';
     flightNav.hidden=view!=='flight';
     exploreControls.hidden=where.hidden=!free;
-    if(free)explore.start(place);
+    if(drive)await beginDrive(place);
+    else if(free)explore.start(place);
     else{scrub.max=total();seek(savedTime[view]);}
   }
 
@@ -122,7 +143,11 @@ try {
   play.addEventListener('click',()=>setPlaying(!playing));
   scrub.addEventListener('input',()=>jump(Number(scrub.value)));
   document.addEventListener('keydown',event=>{
-    if(view==='explore'||event.metaKey||event.ctrlKey||event.altKey||
+    if(view==='explore'&&event.code==='KeyF'&&!event.repeat&&!event.metaKey&&!event.ctrlKey&&!event.altKey&&
+      !event.target.closest('input,select,[contenteditable]')){
+      event.preventDefault();switchView('drive');return;
+    }
+    if(view==='explore'||view==='drive'||event.metaKey||event.ctrlKey||event.altKey||
        event.target.closest('button,input,summary,a,[contenteditable]'))return;
     if(event.code==='Space'){event.preventDefault();if(!event.repeat)setPlaying(!playing);}
     if(event.code==='ArrowRight'||event.code==='ArrowLeft'){
@@ -134,19 +159,40 @@ try {
     else if(playing)setPlaying(true);
   });
   canvas.addEventListener('webglcontextlost',()=>{
-    const state={view,playing,time,place:explore.place()};
-    setPlaying(false);explore.stop();
+    const state={view,playing,time,place:view==='drive'?driving?.place():explore.place()};
+    setPlaying(false);explore.stop();driving?.stop();
     history.replaceState({...history.state,cityResume:state},'');
   });
 
   const query=new URLSearchParams(location.search);
+  const weather=byId('weather');
+  function setWeather(value){
+    dusk.value=value?1:0;
+    weather.querySelector('span').textContent=value?'暮色':'雨夜';
+    weather.setAttribute('aria-label',value?'切换到雨夜':'切换到暮色');
+    weather.setAttribute('aria-pressed',String(!!value));
+    if(view==='watch'||view==='flight')seek(time);
+    if(view==='drive')driving?.refresh();
+  }
+  setWeather(query.get('light')==='dusk');
+  weather.addEventListener('click',()=>{
+    setWeather(!dusk.value);
+    const url=new URL(location.href);
+    if(dusk.value)url.searchParams.set('light','dusk');
+    else url.searchParams.delete('light');
+    history.replaceState(history.state,'',url);
+    if(view==='drive'||view==='explore')canvas.focus({preventScroll:true});
+  });
   const previous=history.state?.cityResume;
   if(previous&&Object.hasOwn(tabs,previous.view)){
     const {cityResume,...rest}=history.state;
     history.replaceState(rest,'');
-    if(previous.view!=='explore')savedTime[previous.view]=previous.time;
-    switchView(previous.view,previous.place);
+    if(previous.view in savedTime)savedTime[previous.view]=previous.time;
+    await switchView(previous.view,previous.place);
     if(previous.playing)setPlaying(true);
+  }else if(query.has('drive')){
+    await switchView('drive',{key:query.get('route'),tour:query.has('tour'),
+      s:query.has('s')?Number(query.get('s')):undefined,dir:query.has('reverse')?-1:undefined});
   }else if(query.has('flight')){
     const seconds=Number(query.get('t'));
     if(Number.isFinite(seconds))savedTime.flight=seconds*1000;
@@ -156,7 +202,7 @@ try {
     switchView('watch');
     if(!matchMedia('(prefers-reduced-motion: reduce)').matches)setPlaying(true);
   }
-  status.hidden=true;
+  if(view!=='drive')status.hidden=true;
   [play,scrub,...Object.values(tabs),...chapters].forEach(control=>control.disabled=false);
 }catch(error){
   status.textContent='三维场景未能载入。请用支持 WebGL 2 的浏览器打开，或刷新重试。';

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {bankPoint,lerp,rise} from './bank.js';
 
 export const flightDuration=105000;
 export const line6Shot={start:67000,end:73000,offset:11000};
@@ -40,6 +41,15 @@ export const flightKeys=[
  [103500,[-57,61,100],[-3,19,5],51],
  [105000,[-53,64,112],[-3,19,5],50]
 ];
+for(const [time,camera,aim] of flightKeys){
+  const blend=rise(73000,78200,time);
+  if(!blend)continue;
+  for(const point of [camera,aim]){
+    const target=bankPoint(point);
+    point[0]=lerp(point[0],target[0],blend);
+    point[2]=lerp(point[2],target[2],blend);
+  }
+}
 const times=flightKeys.map(k=>k[0]);
 let lastYaw;
 const values=flightKeys.map(([,p,target,fov])=>{

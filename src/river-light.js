@@ -4,7 +4,10 @@ export const atmosphere=`
 vec3 mistColor(vec3 d){
  float amber=pow(max(dot(d,normalize(vec3(-.59,.06,-.8))),0.),6.);
  float lilac=pow(max(dot(d,normalize(vec3(.91,.015,.39))),0.),9.);
- return vec3(.018,.049,.079)+amber*vec3(.065,.024,.011)+lilac*vec3(.045,.013,.037);
+ vec3 night=vec3(.013,.035,.060)+amber*vec3(.049,.013,.006)+lilac*vec3(.037,.009,.031);
+ float west=smoothstep(-.3,1.,dot(d.xz,vec2(-.88,-.475)));
+ vec3 gold=mix(vec3(.093,.179,.334),vec3(.346,.133,.081),west);
+ return mix(night,gold,dusk);
 }
 vec3 skyline(vec3 d){
  float h=max(d.y,0.);
@@ -19,44 +22,27 @@ vec3 skyline(vec3 d){
  // Low clouds catch the reflected colour of the city.
  float light=exp(-abs(d.y-.075)*9.)*smoothstep(.32,.74,a);
  c+=light*vec3(.056,.031,.018);
- // A soft silhouette beyond the survey edge. The two ridgelines are
- // functions of azimuth, not camera translation or the weather clock.
- if(d.y<.145){
-   vec2 az=normalize(d.xz+.00001);
-   float folds=field(az*12.)*.030+field(az*46.)*.009+field(az*135.)*.004;
-   float valley=field(az*6.+2.);
-   float mist=mix(.53,field(az*8.+vec2(1.25,2.41)*d.y*17.),smoothstep(-.07,.014,d.y));
-   float ridge=.014+.046*field(az*4.+17.)+folds;
-   float foothills=.006+.034*valley+.51*folds;
-   float slope=field(az*51.)*smoothstep(-.026,.064,d.y);
-   vec3 r=horizon*vec3(.50,.56,.66)*(.81+.20*mist+.18*slope);
-   c=mix(r,c,smoothstep(ridge-.010,ridge+.004,d.y));
-   vec3 lower=horizon*vec3(.30,.37,.46)*(.82+.35*slope);
-   float glow=exp(-abs(d.y-.008)*27.);
-   c=mix(lower,c,smoothstep(foothills-.005,foothills+.008,d.y));
-   c+=glow*(.21+.25*mist)*horizon;
-
-   // Hazy folds beyond the mapped district. Project the basin onto a remote
-   // cylinder so its scattered light descends naturally on high aerial shots.
-   vec2 offset=eye.xz-vec2(174.,258.);
-   float a0=dot(offset,az);
-   float km=sqrt(max(0.,2140.*2140.-dot(offset,offset)+a0*a0))-a0;
-   vec2 rim=offset+az*km;
-   float h0=eye.y+km*d.y/max(.01,length(d.xz));
-   float belt=field(rim*.006)*64.+field(rim*.026)*16.;
-   float terrace=field(rim*.0021+9.3)*66.+belt*.7-20.;
-   float limit=smoothstep(-68.,16.,h0)*(1.-smoothstep(terrace-36.,terrace+8.,h0));
-   vec2 slopeUV=vec2(atan(rim.x,rim.y)*1190.,h0*.48);
-   float slopeLine=field(rim*.009+3.)*31.+field(rim*.039+7.)*7.;
-   float windows=hash12(floor(slopeUV));
-   float strip=exp(-abs(h0-slopeLine+9.)*.39);
-   float tier=.30+.70*field(slopeUV*.054);
-   vec3 scattering=mix(vec3(.011,.028,.046),horizon*vec3(.79,.71,.65),.60);
-   vec3 town=scattering*(.71+.39*tier);
-   town+=vec3(.13,.066,.022)*(smoothstep(.83,1.,windows)*tier+strip*(.42+.38*windows));
-   c=mix(c,town,.79*limit);
-   c=mix(c,scattering*(.55+.24*field(rim*.011)),smoothstep(.01,.26,-d.y)*.84);
+ // Rose light in the west, a cooler blue vault above the eastern ridge.
+ if(dusk>.0){
+   float west=clamp(dot(d,normalize(vec3(-.88,.03,-.475))),0.,1.);
+   float low=exp(-h*4.6);
+   vec3 blue=mix(vec3(.012,.037,.109),vec3(.126,.236,.435),low);
+   vec3 evening=mix(blue,horizon,low);
+   vec2 s=d.xz/(.067+h)*vec2(.44,.91);
+   float curl=clouds(s+vec2(.017*time,1.7));
+   float layer=field(s*vec2(1.8,6.5)+vec2(.025*time,1.53*curl));
+   float mass=smoothstep(.31,.66,.59*curl+.24*layer+.17*banks)*smoothstep(.012,.061,h);
+   vec3 shade=mix(vec3(.015,.036,.103),vec3(.154,.122,.178),low);
+   float silver=exp(-abs(.62-curl)*14.)*pow(west,3.);
+   vec3 cloud=shade+(layer*.084+silver*.197)*vec3(1.,.65,.47);
+   evening=mix(evening,cloud,.81*mass);
+   evening+=vec3(.883,.262,.062)*pow(west,9.)*exp(-abs(h-.044)*18.)*(1.-mass*.81);
+   evening+=vec3(.201,.058,.012)*pow(west,3.)*exp(-abs(h-.127)*14.)*(1.-mass);
+   c=mix(c,evening,dusk);
  }
+ // Beyond the physical heightfield only atmospheric scattering remains.
+ float farHaze=1.-smoothstep(-.12,.04,d.y);
+ c=mix(c,horizon*vec3(.42,.51,.62),.72*farHaze);
  return c;
 }
 `;
@@ -130,10 +116,26 @@ vec3 water(vec3 p,vec3 ray,float dist){
  float edge=smoothstep(.0,.05,centre.y)*(1.-smoothstep(.958,1.,centre.y));
  // Keep the ripples dark between the alternating specular strips.
  float spec=(.59+.24*curl+1.12*glint*glint)*(1.+.42*slope);
- vec3 waterBody=mix(vec3(.003,.014,.020),vec3(.006,.010,.022),
-                   smoothstep(-32.,59.,q.x-328.-.18*(q.y-205.)));
+ // Centre of the mixing shear from the summer Sentinel-2 red band.
+ // It curves around the spit, then unravels into the downstream channel.
+ float reach=clamp(q.y-246.,0.,267.);
+ float axis=339.-reach*(.024+.00077*reach);
+ float shear=axis-q.x+5.*(swell-.46)+3.*(curl-.5);
+ float width=4.+reach*.178;
+ float clear=smoothstep(-width,width,shear)*(1.-smoothstep(340.,556.,q.y));
+ clear*=smoothstep(-229.,-44.,q.y);
+ vec3 clay=vec3(.019,.016,.016);
+ vec3 jade=vec3(.0026,.029,.028);
+ vec3 waterBody=mix(clay,jade,clear);
+ float west=pow(max(0.,dot(ray.xz,vec2(-.88,-.475))),5.);
+ vec3 afterglow=mix(vec3(.022,.059,.13),vec3(.112,.058,.041),west);
+ waterBody+=dusk*(mix(vec3(.048,.022,.012),vec3(.002,.033,.031),clear)+afterglow*(.38+glancing*.51));
+ float seam=(1.-smoothstep(0.,width,abs(shear)))*smoothstep(234.,264.,q.y)*(1.-smoothstep(303.,485.,q.y));
+ waterBody+=seam*vec3(.007,.012,.012)*(.38+curl);
+ waterBody*=.82+.28*smoothstep(.09,.46,-ray.y);
  vec3 c=waterBody*(.73+.47*swell)+vec3(.004,.011,.014)*glint;
- c+=light*spec*(.42+.55*glancing)*edge;
+ c+=light*spec*(.52+.62*glancing)*edge;
+ c+=dusk*vec3(.372,.161,.041)*pow(west,7.)*glint*glint*(.17+.68*glancing);
  c+=vec3(.017,.028,.033)*abs(rings);
  c+=foam(q,phase,chop);
  return c;

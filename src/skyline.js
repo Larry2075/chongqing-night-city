@@ -85,7 +85,7 @@ const facade = new THREE.ShaderMaterial({
       float group=hash(vec2(floor((cell.x+id)/mix(2.,4.,office))+wallKey,cell.y+13.));
       float room=hash(cell+vec2(wallKey,seed));
       float shutter=hash(cell+vec2(wallKey+171.,seed+43.));
-      float density=.081+.224*id+.048*hotel;
+      float density=.089+.238*id+.056*hotel;
       float floorOn=step(1.-density,row);
       float cluster=step(1.-density,group);
       float chance=mix(.032+.51*cluster+.32*density,.013+.68*floorOn+.24*cluster,office);
@@ -107,7 +107,7 @@ const facade = new THREE.ShaderMaterial({
       float shelf=band(back.y-.287,.085,fw.y)*step(.38,shutter)*step(.26,back.x);
       intensity*=1.-.48*alcove-.33*shelf;
       vec3 lit=bulb*dim*on*mix(.89,intensity,detail);
-      lit=mix(lit,mix(vec3(.84,.60,.37),vec3(.68,.70,.69),office)*density*.249,tiny);
+      lit=mix(lit,mix(vec3(.84,.60,.37),vec3(.68,.70,.69),office)*density*.321,tiny);
       lit+=lobby*warm*(.026+.18*group)*(.24+.76*step(.38,room));
       // Broad ribbons in the glazing follow the reflected view vector.
       vec3 reflectedRay=reflect(-view,face);
@@ -127,7 +127,14 @@ const facade = new THREE.ShaderMaterial({
       c+=accent*tall*max(0.,1.-roofDist*.36)*.031*cornice;
       float fins=band(fract((bay.x+.06)/5.)-.012,.009,fw.x*.2);
       float crest=step(.64,id)*office*tall;
-      c+=crest*accent*(.24*fins*up+.37*band(roofDist-.52,.038,fw.y));
+      c+=crest*accent*(.36*fins*up+.52*band(roofDist-.52,.038,fw.y));
+      // Broader rooftop lighting survives at one-pixel tower widths. The
+      // original windows are retained below, with a clustered floor rhythm.
+      float roofRibbon=1.-smoothstep(.15,.54+fw.y,abs(roofDist-.41));
+      c+=accent*roofRibbon*(.076+.27*cornice)*max(tall,office*.5);
+      c+=accent*office*tall*lightwell*.28;
+      c+=accent*office*step(.72,id)*smoothstep(.18,.74,group)*.052*plant;
+      c+=mix(vec3(.58,.231,.069),silver,id)*tall*step(.61,id)*.074*smoothstep(.6,1.,up)*fins;
       c+=mix(vec3(.047,.021,.008),vec3(.009,.042,.053),scheme)*max(0.,1.-bay.y*.19)*(.36+.66*plane);
       c*=mix(.76,1.07,smoothstep(.0,.67,up));
       gl_FragColor=vec4(max(c,vec3(.001)),1.);

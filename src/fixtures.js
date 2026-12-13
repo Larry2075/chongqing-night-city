@@ -1,18 +1,29 @@
 import * as T from 'three';
+import {bankAngle,bankOffset} from './bank.js';
+import {gridCoordinates} from './grid-position.js';
 import {coreHeight} from '../data/site-survey.js';
 
 // Collect static beams, lamp posts, facade joinery and thin road slabs without
 // allocating a Mesh, two 4x4 matrices and an event dispatcher for every piece.
 const X=new T.Vector3(1,0,0),Y=new T.Vector3(0,1,0),Z=new T.Vector3(0,0,1);
 const turn=new T.Quaternion(),half=T.DataUtils.toHalfFloat;
+// Rotation handles are transient. A packed page holds the final dimensions,
+// position, orientation and style until batching. Keep doubles through the
+// grade correction so long railings still meet at the same subpixel.
+const rotation=new T.Quaternion(),stride=11;
 class Piece {
-  constructor(w,h,d,m,x,y,z,yaw,local){
-    this.w=w;this.h=h;this.d=d;this.m=m;
-    this.x=x;this.y=y;this.z=z;this.local=local;
-    this.quaternion=new T.Quaternion().setFromAxisAngle(Y,yaw);
+  constructor(page,k){this.page=page;this.k=k;}
+  orient(up,vector){
+    rotation.setFromUnitVectors(up,vector).toArray(this.page,this.k+6);
+    return this;
   }
-  rotateX(angle){this.quaternion.multiply(turn.setFromAxisAngle(X,angle));return this;}
-  rotateZ(angle){this.quaternion.multiply(turn.setFromAxisAngle(Z,angle));return this;}
+  rotate(axis,angle){
+    const k=this.k+6;
+    rotation.fromArray(this.page,k).multiply(turn.setFromAxisAngle(axis,angle)).toArray(this.page,k);
+    return this;
+  }
+  rotateX(angle){return this.rotate(X,angle);}
+  rotateZ(angle){return this.rotate(Z,angle);}
 }
 
 function materialFor(styles){
@@ -33,7 +44,7 @@ function materialFor(styles){
       varying vec2 rim;
       void main(){
         mat3 axes=mat3(axisX.xyz,axisY,axisZ);
-        vec3 p=anchor+axes*position;
+        vec3 p=(modelMatrix*vec4(anchor,1.)).xyz+axes*position;
         vec3 n=normalize(axes*normal);
         vec3 eye=normalize(cameraPosition-p);
         int row=int(axisX.w);
@@ -64,25 +75,32 @@ function materialFor(styles){
   });
 }
 
-// Local axes are half floats. Keep translations in full precision to preserve
-// the seams of long railings and the alignment of neighbouring window frames.
+// A world-aligned grid keeps adjacent anchors within 2.8 mm per axis.
+// Wide bins fall back to Float32. Local axes remain in world units.
 export function fixtures(fallback){
-  const bins=new Map(),styles=new Map();
+  const bins=new Map(),styles=new Map(),palette=[];
+  let page,index=0;
   let local=false;
   function box(w,h,d,m,x,y,z,ry=0){
     if(!m.isMeshPhongMaterial||m.map||m.transparent||m.side!==T.FrontSide||
        m.name==='river'||m.onBeforeCompile!==T.Material.prototype.onBeforeCompile)
       return fallback(w,h,d,m,x,y,z,ry);
-    const item=new Piece(w,h,d,m,x,y,z,ry,local);
     const key=Math.floor((x+56)/112)+1024*Math.floor((z+56)/112);
     let bin=bins.get(key);
     if(!bin)bins.set(key,bin=[[],[],[]]);
     const breadth=Math.max(Math.min(w,h),Math.min(d,Math.max(w,h)));
     const lit=m.emissiveIntensity>.45&&m.emissive.getHex();
     const tier=lit||breadth>=.22||Math.max(w,h,d)>6?0:breadth>=.061?1:2;
-    bin[tier].push(item);
-    if(!styles.has(m))styles.set(m,styles.size);
-    return item;
+    if(!styles.has(m)){styles.set(m,palette.length);palette.push(m);}
+    if(!page||index===page.length){page=new Float64Array(2048*stride);index=0;}
+    const k=index;
+    page[k]=w;page[k+1]=h;page[k+2]=d;page[k+3]=x;page[k+4]=y;page[k+5]=z;
+    rotation.setFromAxisAngle(Y,ry).toArray(page,k+6);
+    page[k+10]=styles.get(m)*4+(local==='bank'?2:local?1:0);
+    let row=bin[tier].at(-1);
+    if(!row||row.page!==page)bin[tier].push(row={page,entries:[]});
+    row.entries.push(k);index+=stride;
+    return new Piece(page,k);
   }
   box.localHeights=value=>{local=value;};
   function flush(scene,lights,lamps){
@@ -90,10 +108,12 @@ export function fixtures(fallback){
     const dx=new T.Vector3(),dy=new T.Vector3(),dz=new T.Vector3(),c=new T.Vector3(),r=new T.Vector3();
     for(const bin of bins.values()){
       const bounds=new T.Box3(),counts=[];
-      let n=0;for(const b of bin){n+=b.length;counts.push(n);}
+      let n=0;for(const tier of bin){for(const block of tier)n+=block.entries.length;counts.push(n);}
       const basis=new Uint16Array(n*10),positions=new Float32Array(n*3);
       let j=0;
-      for(const pieces of bin)for(const {w,h,d,m,x,y,z,local,quaternion:q} of pieces){
+      for(const tier of bin)for(const {page:a,entries} of tier)for(const start of entries){
+        const w=a[start],h=a[start+1],d=a[start+2],x=a[start+3],y=a[start+4],z=a[start+5];
+        const q=rotation.fromArray(a,start+6),flag=a[start+10],m=palette[flag>>2],local=flag&3;
         dx.set(w,0,0).applyQuaternion(q);
         dy.set(0,h,0).applyQuaternion(q);
         dz.set(0,0,d).applyQuaternion(q);
@@ -105,6 +125,11 @@ export function fixtures(fallback){
           dy.y=a-coreHeight(y0-dy.y);
           dz.y=a-coreHeight(y0-dz.y);
           c.y=a-(dx.y+dy.y+dz.y)*.5;
+          if(local===2){
+            turn.setFromAxisAngle(Y,-bankAngle);
+            dx.applyQuaternion(turn);dy.applyQuaternion(turn);dz.applyQuaternion(turn);
+            c.applyQuaternion(turn);c.z+=bankOffset;
+          }
         }
         c.toArray(positions,3*j);
         const k=10*j++;
@@ -129,19 +154,24 @@ export function fixtures(fallback){
       g.setAttribute('axisX',new T.InterleavedBufferAttribute(data,4,0));
       g.setAttribute('axisY',new T.InterleavedBufferAttribute(data,3,4));
       g.setAttribute('axisZ',new T.InterleavedBufferAttribute(data,3,7));
-      g.setAttribute('anchor',new T.InstancedBufferAttribute(positions,3));
+      const {array,center,scale}=gridCoordinates(positions,512);
+      g.setAttribute('anchor',new T.InstancedBufferAttribute(array,3));
       g.instanceCount=n;
-      g.boundingBox=bounds.expandByScalar(.20);g.boundingSphere=bounds.getBoundingSphere(new T.Sphere());
+      const visible=bounds.expandByScalar(.20).getBoundingSphere(new T.Sphere());
       const mesh=new T.Mesh(g,material);
+      mesh.position.fromArray(center);mesh.scale.setScalar(scale);
+      bounds.min.sub(mesh.position).divideScalar(scale);
+      bounds.max.sub(mesh.position).divideScalar(scale);
+      g.boundingBox=bounds;g.boundingSphere=bounds.getBoundingSphere(new T.Sphere());
       mesh.onBeforeRender=(renderer,world,camera)=>{
-        const near=Math.max(0,camera.position.distanceTo(g.boundingSphere.center)-g.boundingSphere.radius);
+        const near=Math.max(0,camera.position.distanceTo(visible.center)-visible.radius);
         const target=renderer.getRenderTarget();
         const px=near/Math.max(1,(target?.height??renderer.domElement.height)*camera.projectionMatrix.elements[5]);
         g.instanceCount=counts[px<.081?2:px<.26?1:0];
       };
       scene.add(mesh);
     }
-    bins.clear();styles.clear();
+    bins.clear();styles.clear();palette.length=0;page=null;index=0;
   }
   return {box,flush};
 }

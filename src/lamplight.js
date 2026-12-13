@@ -12,6 +12,7 @@ export function lampHalos(){
     const g=new T.BufferGeometry();
     g.setAttribute('position',new T.Float32BufferAttribute(positions,3));
     g.setAttribute('radiance',new T.Uint8BufferAttribute(radiance,3,true));
+    positions.length=radiance.length=0;
     const m=new T.ShaderMaterial({
       transparent:true,depthWrite:false,blending:T.AdditiveBlending,
       uniforms:{pixels:{value:1}},
@@ -61,7 +62,7 @@ export function retainingWall(put,ring,height){
   for(let i=0;i<ring.length;i++){
     const [x,z]=ring[i],[u,v]=ring[(i+1)%ring.length];
     const a=height(x,z),b=height(u,v),length=Math.hypot(x-u,z-v),k=p.length/3;
-    if(length<.0001)continue;
+    if(length<.0001||(x===u&&(x===-650||x===1100))||(z===v&&(z===-520||z===1450)))continue;
     p.push(x,-.8,z,u,-.8,v,u,b,v,x,a,z);
     uv.push(arc,a,arc+length,b,arc+length,b,arc,a);
     index.push(k,k+1,k+2,k,k+2,k+3);

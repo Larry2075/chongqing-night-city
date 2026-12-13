@@ -1,20 +1,18 @@
+import {buildingSurvey,buildings, streets,waterfrontHeightOverrides} from './site-tables.js';
+import {lineIndex} from './spatial.js';
 import {obstacles} from './obstacles.js';
-import { coreHeight, EYE_HEIGHT } from '../data/site-survey.js';
+
 import { coreGround } from './geography.js';
-import { buildingSurvey } from '../data/building-survey.js';
 import * as THREE from 'three';
 import {skyline} from './skyline.js';
-import { buildings, streets } from '../data/hongyadong.js';
 import { alleyBuildings } from './frontages.js';
-import {waterfrontHeightOverrides} from '../data/waterfront-survey.js';
 
-export const districtBounds = { west:-620, east:1070, inland:-490, bank:1410 };
+export const districtBounds = { west:-646, east:1070, inland:-516, bank:1410 };
 
 export function createDistrict() {
-  const {polygon,intersects,compact}=obstacles();
-  const walkways=new Map();
-  const tile=v=>Math.floor(v/12);
-  const address=(x,z)=>x+z*4096;
+  const {polygon,intersects,compact:packWalls}=obstacles();
+  const paths=[];
+  let walks,tracks;
   const land = [];
   const transfers=[];
 
@@ -30,48 +28,64 @@ export function createDistrict() {
     polygon([[[x-w/2,z-d/2],[x+w/2,z-d/2],[x+w/2,z+d/2],[x-w/2,z+d/2]]],base,top);
   }
   function path(points, width, aboveGround = false) {
+    if(tracks)throw Error('District paths were already compacted');
     const radius=width/2;
-    for (let i=1;i<points.length;i++) {
-      const [x,y,z]=points[i-1], [bx,by,bz]=points[i];
-      const dx=bx-x, dz=bz-z, length2=dx*dx+dz*dz;
-      if (!length2) continue;
-      const levelAt=(px,pz)=>{
-        const projection=((px-x)*dx+(pz-z)*dz)/length2;
-        const t=THREE.MathUtils.clamp(projection,0,1);
-        const distance=(px-x-dx*t)**2+(pz-z-dz*t)**2;
-        return distance<=radius**2 ? { height:THREE.MathUtils.lerp(y,by,t), distance } : null;
-      };
-      for(let u=tile(Math.min(x,bx)-radius);u<=tile(Math.max(x,bx)+radius);u++){
-        for(let v=tile(Math.min(z,bz)-radius);v<=tile(Math.max(z,bz)+radius);v++){
-          const k=address(u,v);
-          let group=walkways.get(k);
-          if(!group)walkways.set(k,group=[[],[]]);
-          group[aboveGround?1:0].push(levelAt);
-        }
-      }
+    walks=null;
+    for(let i=1;i<points.length;i++){
+      const [x,y,z]=points[i-1],[bx,by,bz]=points[i];
+      const dx=bx-x,dz=bz-z;
+      if(dx||dz)paths.push({x,y,z,dx,dz,by,radius,aboveGround});
     }
   }
-  function floors(x,z) {
-    const group=walkways.get(address(tile(x),tile(z)));
-    const ramps=group?group[1].map(at=>at(x,z)).filter(Boolean):[];
+  function compact(){
+    packWalls();
+    if(tracks)return;
+    walks??=lineIndex(paths,null,18);
+    tracks=new Float64Array(paths.length*7);
+    let k=0;
+    for(const p of paths){
+      tracks[k++]=p.x;tracks[k++]=p.y;tracks[k++]=p.z;
+      tracks[k++]=p.dx;tracks[k++]=p.dz;tracks[k++]=p.by;
+      tracks[k++]=p.aboveGround?-p.radius:p.radius;
+    }
+    paths.length=0;
+  }
+  function floors(x,z){
+    walks??=lineIndex(paths,null,18);
+    const k=walks.bin(x,z),samples=[],ramps=[];
+    for(let j=walks.offsets[k];j<walks.offsets[k+1];j++){
+      const id=walks.ids[j],i=7*id;
+      let u,y,v,dx,dz,by,radius;
+      if(tracks){
+        u=tracks[i];y=tracks[i+1];v=tracks[i+2];
+        dx=tracks[i+3];dz=tracks[i+4];by=tracks[i+5];radius=tracks[i+6];
+      }else{
+        const p=paths[id];
+        u=p.x;y=p.y;v=p.z;dx=p.dx;dz=p.dz;by=p.by;radius=p.aboveGround?-p.radius:p.radius;
+      }
+      const a=x-u,b=z-v;
+      const t=THREE.MathUtils.clamp((a*dx+b*dz)/(dx*dx+dz*dz),0,1);
+      const distance=(a-dx*t)**2+(b-dz*t)**2;
+      if(distance>radius*radius)continue;
+      const sample={height:THREE.MathUtils.lerp(y,by,t),distance};
+      if(radius<0)ramps.push(sample);
+      else samples.push(sample);
+    }
     const hides=height=>ramps.some(ramp=>ramp.height>height+.035 && ramp.height<height+2.6);
     // Prefer the nearest connected path at bends; preserve separate elevator decks.
-    const samples=group?[...group[0].map(at=>at(x,z)).filter(Boolean),...ramps]:[];
+    samples.push(...ramps);
     const levels=samples.filter(a=>!samples.some(b=>b.distance+1e-7<a.distance && Math.abs(b.height-a.height)<.65 && Math.abs(b.height-a.height)>.025)).map(a=>a.height);
     const addGround=height=>{
       if(levels.some(level=>level>=height-.08 && level<=height+.32)) return;
       if(hides(height)) return;
       levels.push(height);
     };
-    if (z<=-17 && z>=-177 && x>=-169 && x<=164) addGround(coreGround(x,z));
-    if (z>=5 && z<=14.94 && x>=-151 && x<=147) addGround(coreHeight(z>13.45 ? 2.28 : 2.12));
     for (const [ring,height] of land) if (contains(ring,x,z)) addGround(typeof height==='function' ? height(x,z) : height);
     return levels;
   }
   function blocked(x,y,z,r=.33, flying=false) {
     if (flying && land.some(([ring,h])=>typeof h==='function' && contains(ring,x,z) && y<h(x,z)+.18)) return true;
-    if (flying && (y<.38 || floors(x,z).some(h => y<h+.16 && y>=h-1.3) ||
-      (z<-17 && z>=-177 && x>=-169 && x<=164 && y<coreHeight(26.13)))) return true;
+    if (flying && (y<.38 || floors(x,z).some(h => y<h+.16 && y>=h-1.3))) return true;
     return intersects(x,y,z,r);
   }
   return { compact, polygon, block, path, floors, blocked, transfers, transfer:t=>transfers.push(t), terrain:(ring,height)=>land.push([ring,height]) };
@@ -151,12 +165,12 @@ export function buildDistrict({ mat, box, put, tex, beam, panel, district, front
     const ring=rings[0];
     const center=ring.reduce(([x,z],[px,pz])=>[x+px/ring.length,z+pz/ring.length],[0,0]);
     const [cx,cz]=center;
-    const base=cz<-16 ? coreGround(cx,cz) : coreHeight(cz<2 ? 23.2 : 15.5);
+    const base=coreGround(cx,cz);
     const surveyed=buildingSurvey[id];
     const revised=waterfrontHeightOverrides[id];
     const totalHeight=revised?.heightMeters ? revised.heightMeters*.35 : surveyed?.heightUnits ?? oldHeight;
     const height=id===412612156 ? Math.max(3,totalHeight-8.8) : totalHeight;
-    const foundation = cz > -17 ? (cz > 13 ? -.4 : coreHeight(2.11)) : Math.min(base,...ring.map(([x,z])=>coreGround(x,z)))-.12;
+    const foundation=Math.min(base,...ring.map(([x,z])=>coreGround(x,z)))-.22;
     district.polygon(rings,foundation,base+height+1.3);
     const signature=id===412612156, tall=height>=27, floors=Math.max(2,(revised ? Math.round(height/1.155) : Number(surveyed?.levels))||Math.round(height/(tall?1.25:1.1)));
     const detail=alleyBuildings[id];
@@ -208,7 +222,11 @@ export function buildDistrict({ mat, box, put, tex, beam, panel, district, front
     const mesh=put(new THREE.Mesh(new THREE.CircleGeometry(width*.5,10),asphalt),x,coreGround(x,z)+.045,z,-Math.PI/2);
     mesh.castShadow=false;
   }
-  for(const [,width,points] of streets) {
+  for(const [name,width,points] of streets) {
+    // The signed ring, its sidewalks and the pedestrian section of Minzu
+    // Road have their own continuous surfaces along the mapped axes.
+    if((name==='临江路'&&points[0][0]<-160)||(name==='临江支路'&&points[0][0]>-34)||
+        (name==='民族路'&&points[0][0]<20))continue;
     for(let i=1;i<points.length;i++) {
       const [ax,az]=points[i-1], [bx,bz]=points[i];
       const x=(ax+bx)/2,z=(az+bz)/2;

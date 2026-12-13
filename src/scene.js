@@ -1,8 +1,15 @@
+import {signAtlas} from './sign-atlas.js';
+import {buildPassers} from './passers.js';
+import {addHorizon} from './horizon.js';
+import {discardTables} from './site-tables.js';
+import {corridorFacadeAudit} from './corridor-frontages.js';
+import {keepStreetLines} from './vehicle-state.js';
+import {bankAngle,onBank} from './bank.js';
 import {fixtures} from './fixtures.js';
 import {transportRoutes} from './transport.js';
 import {transportNetwork} from '../data/transport-network.js';
 import {staticStorage} from './static-storage.js';
-import {geo} from './geography.js';
+import {discardTerrain} from '../data/surface.js';
 import {waterfrontRecords,coreWaterfrontRecords} from './waterfront-model.js';
 import {cityBuildings} from '../data/city-buildings.js';
 import {coreHeight} from '../data/site-survey.js';
@@ -42,6 +49,7 @@ function mat(color,options={}){
 }
 const rnd = (() => { let s = 11; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
 function tex(w,h,paint,rep=[1,1],kind){
+  if(kind?.count)return signAtlas(kind,paint,mobileView);
   const canvas=document.createElement('canvas');
   const mask=kind==='mask';
   const scale = mask ? (mobileView?.50:.6875) : w===1024&&h===1024 ? (mobileView?.25:.3125) : w*h >= 1024*512 ? (mobileView ? .375 : .5)
@@ -86,14 +94,18 @@ scene.add(ambient,moon,bounce);
 // The model is complete. The collision index and render meshes own their
 // remaining data. Survey scratch tables need not stay live during a tour.
 district.compact();
-delete geo.tiles;delete geo.triangles;
+discardTables();corridorFacadeAudit.length=0;
+discardTerrain();
 for(const route of transportRoutes){
   if(route.activeTraffic)route.path.compact();
   route.points=null;
 }
+keepStreetLines(transportNetwork.roads);
 transportRoutes.length=0;transportNetwork.roads.length=0;
 waterfrontRecords.clear();coreWaterfrontRecords.length=0;cityBuildings.length=0;
 const batches=batchCity(scene,mobileView,kit);
+const crowd=buildPassers(scene);
+batches.reflectionExclusions.push(addHorizon(scene),crowd.mesh);
 staticStorage(scene,batches.lightMap);
 const draw=nightRenderer(R,scene,PW,PH,mobileView,batches);
 NOINK.length=GLOW.length=0;cache.clear();
@@ -121,7 +133,7 @@ const SLOPES = VALS[0].map((_, j) => { const n = TIMES.length, d = [], m = new A
   for (let i = 0; i < n - 1; i++) { if (d[i] === 0) { m[i] = m[i + 1] = 0; continue; } const a_ = m[i] / d[i], b_ = m[i + 1] / d[i], h = a_ * a_ + b_ * b_; if (h > 9) { const t_ = 3 / Math.sqrt(h); m[i] = t_ * a_ * d[i]; m[i + 1] = t_ * b_ * d[i]; } }
   m[0] = m[n - 1] = 0; return m; });   // ends flat so the loop joins seamlessly
 const cam = new THREE.PerspectiveCamera(30, ASPECT, .1, 4000);
-const flightCamera = new THREE.PerspectiveCamera(48,ASPECT,.28,2000);
+const flightCamera = new THREE.PerspectiveCamera(48,ASPECT,.28,3600);
 function shotAt(ms) {
   let k = 0; while (k < TIMES.length - 2 && ms >= TIMES[k + 1]) k++;
   const h = TIMES[k + 1] - TIMES[k], u = Math.min(1, Math.max(0, (ms - TIMES[k]) / h));
@@ -133,14 +145,15 @@ function shotAt(ms) {
 function place(s) {
   const hf = THREE.MathUtils.degToRad(s.fov), D = (s.W / 2) / Math.tan(hf / 2);             // dolly zoom: W stays framed at zf
   // yaw: the camera swings round the focus point (x, zf) to look at the crossing from a corner; still level, so verticals stay vertical
-  const yw = THREE.MathUtils.degToRad(s.yaw), camX = s.x + Math.sin(yw) * D, camZ = s.zf + Math.cos(yw) * D;
+  const [cx,cz]=onBank(s.x,s.zf);
+  const yw=THREE.MathUtils.degToRad(s.yaw)-bankAngle,camX=cx+Math.sin(yw)*D,camZ=cz+Math.cos(yw)*D;
   cam.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(hf / 2) / ASPECT));
   cam.position.set(camX, s.y, camZ); cam.lookAt(camX - Math.sin(yw), s.y, camZ - Math.cos(yw));                          // always level, always down the street
   // el: look down on the focus point from this many degrees up, by raising the camera and shifting the lens (no tilt),
   // so the target stays centred through a dolly zoom. el 0 = the hand-solved y and H as given.
   const vt = Math.tan(hf / 2) / ASPECT, te = Math.tan(THREE.MathUtils.degToRad(s.el)), camY = s.y + D * te, Hs = s.H + te / vt;
   cam.position.y = camY; cam.lookAt(camX - Math.sin(yw), camY, camZ - Math.cos(yw));
-  cam.near = Math.max(.22, Math.min(D - 260, D * .49)); cam.far = D + 1360; cam.updateProjectionMatrix();
+  cam.near = Math.max(.22, Math.min(D - 260, D * .49)); cam.far = D + 3510; cam.updateProjectionMatrix();
   cam.projectionMatrix.elements[8] -= s.shift;
   cam.projectionMatrix.elements[9] -= Hs;
   cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
@@ -150,6 +163,8 @@ export function renderScene(ms) {
   place(shotAt(ms));
   renderView(cam,ms);
 }
+
+export function mountActor(group){scene.add(group);}
 
 export function renderExplore(camera, elapsed) {
   renderView(camera,elapsed % LOOP,elapsed);
@@ -163,6 +178,7 @@ export function renderFlight(ms) {
 function renderView(view,sceneTime,trafficTime=sceneTime,cinematic=false) {
   updateWaterfrontView(view);
   TICK.forEach(tick => tick(sceneTime,trafficTime,cinematic));
+  crowd.update(view,trafficTime*.001);
   draw(view,trafficTime*.001);
 }
 

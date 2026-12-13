@@ -1,4 +1,7 @@
 import {writeFile,readFile} from 'node:fs/promises';
+import {revision,triangles} from '../data/surface.js';
+import {waterfrontHeightOverrides,waterfrontRestoredBuildings} from '../data/waterfront-survey.js';
+import {routes} from '../src/scenic-roads.js';
 import {transportNetwork} from '../data/transport-network.js';
 const coverage=JSON.parse(await readFile(new URL('../docs/building-coverage.json',import.meta.url)));
 
@@ -22,11 +25,12 @@ for(const [name,x,z,dx,dz] of places){const [u,v]=p(x,z);svg+=`<circle cx="${u}"
 svg+=`<polyline points="${line(lowerQuay.map(([x,y,z])=>[x,z]))}" fill="none" stroke="#d9aa67" stroke-width="2.5"/>`;
 svg+='</g><rect x="35" y="842" width="10" height="10" fill="#89e5de"/><text x="55" y="852" fill="#b8d7d6" font-family="sans-serif" font-size="13">方框：桥头观光电梯</text><path d="M650 76V35m-7 11 7-11 7 11" fill="none" stroke="#dce7eb" stroke-width="2"/><text x="644" y="96" fill="#dce7eb" font-family="sans-serif" font-size="17">N</text><text x="30" y="887" fill="#9bb1bd" font-family="sans-serif" font-size="12">岸线 © OpenStreetMap contributors · WGS84 坐标</text></svg>';
 await writeFile(new URL('../data/map-audit.svg',import.meta.url),svg);
-const audit={checkedOn:'2026-11-14',horizontalReference:'WGS84',projection:geo.origin,scale:geo.scale,
- imagery:{service:'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer',checkedExtent:[106.556222,29.551556,106.606930,29.602264],acquisitionDate:'not verified; image is not assumed to be current'},
+const audit={checkedOn:'2026-12-13',horizontalReference:'WGS84',projection:geo.origin,scale:geo.scale,
+ sentinel:{dates:['2026-07-21','2026-11-28'],tile:'48RXT',pixelSideMeters:10,waterComparison:'shore-audit.json'},
+ imagery:{checkedOn:'2026-11-14',service:'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer',checkedExtent:[106.556222,29.551556,106.606930,29.602264],acquisitionDate:'not verified; image is not assumed to be current'},
  shoreline:{source:'https://www.openstreetmap.org',ways:[31258061,34095908],simplificationSceneUnits:.5},
  qiansimen:{referenceOSMWays:[345984427,804790928],oldAxis:[[36,0],[93,190]],correctedAxis:[[qiansimenX(0),0],[qiansimenX(286),286]],note:'North connector follows OSM footway/steps graph. Stair elevations are interpolated between the deck and 193m bank level, not surveyed.'},
- terrain:{source:'https://registry.opendata.aws/terrain-tiles/',format:'Terrarium z13 / SRTM-derived',waterDatumMeters:170,sourceGridSceneUnits:14,nearRouteMeshGridSceneUnits:2,verticalScale:.35,edits:'Narrow route cut/fill corridors, 180/196m Chaotianmen levels, ~40m road-to-road difference at Hongyadong. Inland streets follow DEM relief instead of a single plane. Fine mesh does not increase DEM accuracy. Reference water datum is a scene convention, not observed current river level.'},
+ terrain:{source:'https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM',format:'Copernicus GLO-30 surface model, one arc-second',waterDatumMeters:170,coreSamplingStepSceneUnits:10,verticalScale:.35,revision,triangles,method:'relief.md',edits:'Vegetation-aware rooftop suppression, shore benches, tunnel mouths, pedestrian and road levels, 180/196m Chaotianmen levels, ~40m road-to-road step at Hongyadong. The adaptive mesh does not increase DEM accuracy. Water datum is a scene convention.'},
  levelsMeters:Object.fromEntries(Object.entries(levels).map(([key,y])=>[key,Number((WATER_DATUM+y/UNIT).toFixed(2))])),
  levelCaveats:'Cangbai 227m is inferred from a western Jiabin 187m report + approximately 40m difference, not a surveyed spot elevation. Raffles ground/podium and eastern bridge landings are working estimates. 180/196 are official public-space level names. No contemporary terrain-change claim can be made from the available DEM.',
  pedestrianReferenceWays:[1499726159,1416968845,1416968869,1430569098],
@@ -36,6 +40,44 @@ const audit={checkedOn:'2026-11-14',horizontalReference:'WGS84',projection:geo.o
  sources:surveySources,
  lights:'Art-directed night treatment. Not an exact recreation of a dated municipal light show.'};
 audit.buildings.coverage=coverage;
-audit.transport={roadSegments:transportNetwork.roads.length,railTracks:transportNetwork.rails.length,bridges:transportNetwork.bridges,animation:'576 procedural cars/buses and 6 trains (six cars each); source road directions; not real-time traffic',verticalCaveat:'Lower track and lower road elevations are inferred from structural clearance, not surveyed. Only two lower automobile lanes are active on Chaotianmen; inspection lanes carry no simulated traffic.'};
+audit.buildings.waterfrontHeightOverrides='waterfront-survey.js; '+Object.keys(waterfrontHeightOverrides).length+' estimated body/eaves refinements; published extrema kept separately';
+audit.buildings.restoredFootprints=waterfrontRestoredBuildings.map(([id,,,method,,name])=>({
+  id,name,method:id===486221616?'OSM 24 floors, estimated 79.2 m; coarse Raffles podium edge notched around original footprint':method
+}));
+audit.buildings.outer={overtureRelease:'2026-11-18.0',simplifiedVolumes:13100,heightOrLevelsTagged:489,estimator:'GHS-BUILT-H ANBH 2018, 100 m + footprint size and shape'};
+audit.buildings.adjustments={rejectedFootprints:4,cableHeightCaps:15,stationBases:2};
+audit.transport={roadSegments:transportNetwork.roads.length,railTracks:transportNetwork.rails.length,bridges:transportNetwork.bridges,drivingMetres:Math.round(Object.values(routes).reduce((sum,r)=>sum+r.metricLength,0)/UNIT),animation:'662 procedural cars/buses and 6 trains (six cars each); source road directions; not real-time traffic',verticalCaveat:'Lower track and lower road elevations are inferred from structural clearance, not surveyed. Only two lower automobile lanes are active on Chaotianmen; inspection lanes carry no simulated traffic.'};
+// Preserve the date and scope of the earlier visual and facade surveys.
+audit.previousValidation={
+  "date": "2026-11-14",
+  "command": "npm run check",
+  "pathSamples": 26040,
+  "continuousWalkSamples": 54075,
+  "flightCameraSamples": 1501,
+  "terrainTriangles": 513290,
+  "traffic": {
+    "cars": 576,
+    "trainCars": 36,
+    "tracks": 6,
+    "roadSegments": 1092,
+    "continuousAcrossWeatherLoop": true
+  },
+  "browser": [
+    "Complete city coverage inspected",
+    "Line 6 seen beneath Qiansimen road deck",
+    "Chaotianmen upper road and two lower traffic modes inspected",
+    "Dongshuimen road/rail layers inspected",
+    "Dai Jia Xiang facade and keyboard walking inspected",
+    "Jiabin road storefronts inspected after terrain refinement",
+    "Huguang and Palace Museum brick/heritage frontage inspected",
+    "Flat illustration and passing-eaves camera retained"
+  ],
+  "limitations": "Building coverage combines mapped and imagery-derived footprints; 9,761 polygon parts have estimated height. It is not a surveyed as-built model or a live traffic feed."
+};
+audit.waterfrontDetail={date:'2026-11-14',report:'waterfront-detail-audit.json',heightCorrections:161,buildingDetails:956,terrainTrianglesAtSurvey:513290};
+audit.validation={date:audit.checkedOn,command:'npm run check',pathSamples:64387,continuousWalkSamples:57365,
+  flightCameraSamples:2101,terrainTriangles:triangles,roadSamples:272601,dismountSamples:9693,
+  cableSamples:10806,drivingRoutes:Object.keys(routes).length,drivingCases:13,centralLaps:4,
+  browser:'36 presets and 10 driving starts, touch and keyboard, 320-1440px widths. Mobile viewports are emulated.'};
 await writeFile(new URL('../docs/geography-audit.json',import.meta.url),JSON.stringify(audit,null,2)+'\n');
 console.log('Map audit and provenance saved.');

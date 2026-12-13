@@ -1,0 +1,29 @@
+{
+  "boundsXZ": [
+    -642,
+    -512,
+    1092,
+    1442
+  ],
+  "crs": "EPSG:32648",
+  "pixelSideMeters": 10,
+  "sampledPixels": 268604,
+  "planWaterPixels": 50928,
+  "dates": {
+    "20260721": {
+      "item": "S2B_48RXT_20260721_0_L2A",
+      "waterProxyPixels": 45152,
+      "intersectionPixels": 45051,
+      "unionPixels": 51029,
+      "iou": 0.882851
+    },
+    "20261128": {
+      "item": "S2B_48RXT_20261128_0_L2A",
+      "waterProxyPixels": 51445,
+      "intersectionPixels": 48921,
+      "unionPixels": 53452,
+      "iou": 0.915232
+    }
+  },
+  "method": "Pixel centre in OSM water polygon vs B03 minus B08 > 100 DN, 3x3 cross closing once, 4-connected components > 200 pixels. Not ground truth. Shadows, bridges and seasonal flow affect this index."
+}

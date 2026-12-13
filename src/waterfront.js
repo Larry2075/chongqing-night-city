@@ -1,10 +1,9 @@
+import {corridorStreets,waterfrontPlaces,waterfrontHeritageZones} from './site-tables.js';
 import {signMaterial} from './signs.js';
 import {streetInstances} from './street-instances.js';
 import {inHongyaChaotian,makeCorridorFrontages} from './corridor-frontages.js';
-import {corridorStreets} from '../data/hongya-chaotian-survey.js';
 import * as THREE from 'three';
 import {waterfrontRecords,coreWaterfrontRecords,closestWaterfront} from './waterfront-model.js';
-import {waterfrontPlaces,waterfrontHeritageZones} from '../data/waterfront-survey.js';
 import {alleyBuildings} from './frontages.js';
 import {terrainHeight,inside,geo} from './geography.js';
 import {transportNetwork} from '../data/transport-network.js';
@@ -47,7 +46,13 @@ export function buildWaterfront({put,mat,tex,scene,district}){
  }
  function quad(points,uv,m,x,z){
   const key=sector(x,z)+':'+(materialKeys.get(m)||m.uuid),g=quads.get(key)||{m,p:[],uv:[],hidden:hidden(x,z)};quads.set(key,g);
-  for(const i of [0,1,2,0,2,3]){g.p.push(...points[i]);g.uv.push(...uv[i]);}
+  // Sign faces and paving are unlit. Share their diagonal once, while
+  // keeping the masonry's two independent normals on sloped aprons.
+  if(m.isMeshBasicMaterial){
+    const first=g.p.length/3;
+    (g.index??=[]).push(first,first+1,first+2,first,first+2,first+3);
+    for(let i=0;i<4;i++){g.p.push(...points[i]);g.uv.push(...uv[i]);}
+  }else for(const i of [0,1,2,0,2,3])g.p.push(...points[i]);
  }
  const signRows=[],signMap=new Map();
  const signStyles=[['#343e40','#eee1be'],['#5b4639','#ffe1a2'],['#a05535','#ffeac1'],['#295751','#f3e6c8'],['#29506a','#f0eee0'],['#ede0be','#4c554e'],['#742c2b','#ffd2a0'],['#182b39','#e6dcc2'],['#d8d3c2','#b92e24']];
@@ -67,8 +72,8 @@ export function buildWaterfront({put,mat,tex,scene,district}){
   const c=id%4,r=Math.floor(id/4),u0=style+(c*512+2)/2048,u1=style+((c+1)*512-2)/2048;
   // UV v is completed once the atlas height is known.
   const points=[[-w/2,-h/2],[w/2,-h/2],[w/2,h/2],[-w/2,h/2]].map(([dx,dy])=>{const [x,z]=face.point(along+dx,out);return [x,y+dy,z];});
-  if(style===8)quad(points,[[0,0],[1,0],[1,1],[0,1]],logo,face.x,face.z);
-  else quad(points,[[u0,-(r+1)],[u1,-(r+1)],[u1,-r],[u0,-r]],signMat,face.x,face.z);
+  if(style===8)quad(points,[[1,0],[0,0],[0,1],[1,1]],logo,face.x,face.z);
+  else quad(points,[[u1,-(r+1)],[u0,-(r+1)],[u0,-r],[u1,-r]],signMat,face.x,face.z);
   frontageStats.signs++;
  }
  function face(a,b){
@@ -298,18 +303,25 @@ export function buildWaterfront({put,mat,tex,scene,district}){
   }
  }
  const atlasRows=Math.max(1,Math.ceil(signRows.length/4)),atlasH=atlasRows*128;
- signMat.map=tex(2048,atlasH,(c,w,h)=>{
-  c.fillStyle='#000';c.fillRect(0,0,w,h);
-  signRows.forEach(({title,small},i)=>{
-   const x=i%4*512,y=Math.floor(i/4)*128,bg='#000',fg='#fff';
-   c.fillStyle=bg;c.fillRect(x,y,512,128);c.strokeStyle=fg+'88';c.lineWidth=2;c.strokeRect(x+9,y+9,494,110);
-   c.fillStyle=fg;c.textAlign='center';c.textBaseline='middle';c.font='600 61px "PingFang SC","Microsoft YaHei",sans-serif';c.fillText(title,x+256,y+(small?49:65),470);
-   if(small){c.font='22px "PingFang SC",sans-serif';c.fillText(small,x+256,y+99,465);}
-  });
- },[1,1],'mask');
+ signMat.map=tex(2048,atlasH,(c,i)=>{
+   const {title,small}=signRows[i];
+   c.fillStyle='#fff';c.textAlign='center';c.textBaseline='middle';
+   c.font='600 61px "PingFang SC","Microsoft YaHei",sans-serif';
+   c.fillText(title,256,small?49:65,470);
+   if(small){c.font='22px "PingFang SC",sans-serif';c.fillText(small,256,99,465);}
+ },[1,1],{count:signRows.length,plain:true});
  for(const g of quads.values()){
   if(g.m===signMat)for(let i=1;i<g.uv.length;i+=2)g.uv[i]=1+g.uv[i]*128/atlasH;
-  const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(g.p,3));geometry.setAttribute('uv',new THREE.Float32BufferAttribute(g.uv,2));geometry.computeVertexNormals();
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(g.p,3));
+  if(g.index){
+    geometry.setAttribute('uv',new THREE.Float32BufferAttribute(g.uv,2));
+    geometry.setIndex(g.index);
+  }else{
+    geometry.computeVertexNormals();
+    const normal=Int8Array.from(geometry.attributes.normal.array,x=>Math.round(x*127));
+    geometry.setAttribute('normal',new THREE.BufferAttribute(normal,3,true));
+  }
   const mesh=put(new THREE.Mesh(geometry,g.m),0,0,0);mesh.userData.noMerge=true;mesh.userData.hideInIllustration=g.hidden;geometry.computeBoundingSphere();detailMeshes.push({mesh,center:geometry.boundingSphere.center.clone(),radius:geometry.boundingSphere.radius,hidden:g.hidden,range:g.m===paving?300:140});
  }
  flush(put,(mesh,center,radius,counts)=>{

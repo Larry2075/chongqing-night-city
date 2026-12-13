@@ -1,5 +1,5 @@
 {
-  "checkedOn": "2026-11-14",
+  "checkedOn": "2026-12-13",
   "horizontalReference": "WGS84",
   "projection": [
     106.57512184239037,
@@ -9,7 +9,17 @@
     34865.67662295764,
     38850.105189991904
   ],
+  "sentinel": {
+    "dates": [
+      "2026-07-21",
+      "2026-11-28"
+    ],
+    "tile": "48RXT",
+    "pixelSideMeters": 10,
+    "waterComparison": "shore-audit.json"
+  },
   "imagery": {
+    "checkedOn": "2026-11-14",
     "service": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer",
     "checkedExtent": [
       106.556222,
@@ -55,15 +65,15 @@
     "note": "North connector follows OSM footway/steps graph. Stair elevations are interpolated between the deck and 193m bank level, not surveyed."
   },
   "terrain": {
-    "source": "https://registry.opendata.aws/terrain-tiles/",
-    "format": "Terrarium z13 / SRTM-derived",
+    "source": "https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM",
+    "format": "Copernicus GLO-30 surface model, one arc-second",
     "waterDatumMeters": 170,
-    "sourceGridSceneUnits": 14,
-    "nearRouteMeshGridSceneUnits": "adaptive down to 0.21875",
+    "coreSamplingStepSceneUnits": 10,
     "verticalScale": 0.35,
-    "edits": "Narrow route cut/fill corridors, 180/196m Chaotianmen levels, ~40m road-to-road difference at Hongyadong. Inland streets follow DEM relief instead of a single plane. Fine mesh does not increase DEM accuracy. Reference water datum is a scene convention, not observed current river level.",
-    "nearRouteRenderErrorTargetUnits": 0.038,
-    "sourceDemUnchanged": true
+    "revision": "c1bdad7eaf48a5ef",
+    "triangles": 167857,
+    "method": "relief.md",
+    "edits": "Vegetation-aware rooftop suppression, shore benches, tunnel mouths, pedestrian and road levels, 180/196m Chaotianmen levels, ~40m road-to-road step at Hongyadong. The adaptive mesh does not increase DEM accuracy. Water datum is a scene convention."
   },
   "levelsMeters": {
     "riverwalk": 180,
@@ -1959,7 +1969,18 @@
         "name": "海韵大厦",
         "method": "OSM 24 floors, estimated 79.2 m; coarse Raffles podium edge notched around original footprint"
       }
-    ]
+    ],
+    "outer": {
+      "overtureRelease": "2026-11-18.0",
+      "simplifiedVolumes": 13100,
+      "heightOrLevelsTagged": 489,
+      "estimator": "GHS-BUILT-H ANBH 2018, 100 m + footprint size and shape"
+    },
+    "adjustments": {
+      "rejectedFootprints": 4,
+      "cableHeightCaps": 15,
+      "stationBases": 2
+    }
   },
   "sources": [
     {
@@ -2084,10 +2105,11 @@
         ]
       }
     ],
-    "animation": "576 procedural cars/buses and 6 trains (six cars each); source road directions; not real-time traffic",
+    "drivingMetres": 21535,
+    "animation": "662 procedural cars/buses and 6 trains (six cars each); source road directions; not real-time traffic",
     "verticalCaveat": "Lower track and lower road elevations are inferred from structural clearance, not surveyed. Only two lower automobile lanes are active on Chaotianmen; inspection lanes carry no simulated traffic."
   },
-  "validation": {
+  "previousValidation": {
     "date": "2026-11-14",
     "command": "npm run check",
     "pathSamples": 26040,
@@ -2114,10 +2136,25 @@
     "limitations": "Building coverage combines mapped and imagery-derived footprints; 9,761 polygon parts have estimated height. It is not a surveyed as-built model or a live traffic feed."
   },
   "waterfrontDetail": {
+    "date": "2026-11-14",
     "report": "waterfront-detail-audit.json",
     "heightCorrections": 161,
     "buildingDetails": 956,
-    "terrainTriangles": 513290,
-    "sourceDemUnchanged": true
+    "terrainTrianglesAtSurvey": 513290
+  },
+  "validation": {
+    "date": "2026-12-13",
+    "command": "npm run check",
+    "pathSamples": 64387,
+    "continuousWalkSamples": 57365,
+    "flightCameraSamples": 2101,
+    "terrainTriangles": 167857,
+    "roadSamples": 272601,
+    "dismountSamples": 9693,
+    "cableSamples": 10806,
+    "drivingRoutes": 6,
+    "drivingCases": 13,
+    "centralLaps": 4,
+    "browser": "36 presets and 10 driving starts, touch and keyboard, 320-1440px widths. Mobile viewports are emulated."
   }
 }

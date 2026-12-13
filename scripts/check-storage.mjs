@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import * as T from 'three';
+import {packFrames} from '../src/instance-palette.js';
+import {fixtures} from '../src/fixtures.js';
 import {Walls} from '../src/facade-quads.js';
 import {gridPosition} from '../src/grid-position.js';
 import {obstacles} from '../src/obstacles.js';
@@ -71,6 +73,53 @@ const d=shop.geometry.attributes.locationYaw.data;
 assert.equal(d.array.byteLength,16);assert.equal(d.array[7]&15,15);
 close(d.array[0]*64/65535+shop.position.x,-21.913,64/65535);
 close((d.array[4]/65535)**2*256,.014,.00004);
+// Keep the exact matrices when sharing timber and sleeper orientations.
+// Lighting exclusions and the parent transform must follow the replacement.
+{
+  const root=new T.Scene(),group=new T.Group(),material=new T.MeshPhongMaterial();
+  const source=new T.InstancedMesh(new T.BoxGeometry(),material,320);
+  const varied=new T.InstancedMesh(new T.BoxGeometry(),material,280);
+  const dynamic=new T.InstancedMesh(new T.BoxGeometry(),material,260);
+  dynamic.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  root.add(group);group.add(source,varied,dynamic);
+  const m=new T.Matrix4();
+  for(let i=0;i<source.count;i++){
+    source.setMatrixAt(i,m.makeRotationY(i%12*.21).setPosition(i,32-i*.01,i*-1.06));
+    if(i<varied.count)varied.setMatrixAt(i,m.makeRotationX(i*.014));
+  }
+  const original=source.instanceMatrix.array.slice(),excluded=new Set([source]);
+  const table=packFrames(root,excluded);
+  const [packed]=group.children;
+  assert(excluded.has(packed)&&!excluded.has(source));
+  assert.equal(source.instanceMatrix.array,null);
+  assert(varied.instanceMatrix.array&&dynamic.instanceMatrix.array);
+  assert.equal(packed.geometry.instanceCount,320);
+  const rows=table.image.data,anchors=packed.geometry.attributes.originAndFrame.array;
+  for(let i=0;i<source.count;i++){
+    const id=anchors[i*4+3];assert(id>=0&&id<12);
+    for(let j=0;j<12;j++)close(rows[id*12+j],original[i*16+j],0);
+    for(let j=0;j<3;j++)close(anchors[i*4+j],original[i*16+12+j],0);
+  }
+  const shader={uniforms:{},vertexShader:T.ShaderLib.phong.vertexShader};
+  packed.material.onBeforeCompile(shader);
+  assert(shader.vertexShader.includes('originAndFrame'));
+  assert.equal(shader.uniforms.bases.value,table);
+  table.onUpdate(table);assert.equal(table.image.data,null);
+}
+{
+  const root=new T.Scene(),kit=fixtures(()=>{throw Error('unpacked beam');});
+  const m=new T.MeshPhongMaterial();
+  const markers=[[50.137,7.02,35.771],[-54.407,16.62,-26.054]];
+  for(const p of markers)kit.box(1,2,3,m,...p);
+  kit.flush(root,{emit(){}},{add(){}});
+  const [mesh]=root.children,anchor=mesh.geometry.attributes.anchor;
+  assert(anchor.array instanceof Int16Array);mesh.updateMatrixWorld();
+  for(let i=0;i<markers.length;i++){
+    const actual=new T.Vector3().fromBufferAttribute(anchor,i).applyMatrix4(mesh.matrixWorld);
+    actual.toArray().forEach((x,axis)=>close(x,markers[i][axis],.5/512));
+    assert(mesh.geometry.boundingSphere.clone().applyMatrix4(mesh.matrixWorld).containsPoint(actual));
+  }
+}
 const scene=new T.Scene();
 const moving=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshBasicMaterial(),2);
 moving.instanceMatrix.setUsage(T.DynamicDrawUsage);
@@ -112,3 +161,22 @@ for(const {path} of transportRoutes){
   samples.forEach((x,i)=>assert.deepEqual(path.sample(x,scratch),reference[i]));
 }
 console.log('Storage checks passed: tile seams, sloped walls, courtyard collisions, bridge strands, GPU release and '+transportRoutes.length+' routes.');
+
+// Cell coordinates may be negative and the query can straddle a tile edge.
+const {lineIndex}=await import('../src/spatial.js');
+const segments=Array.from({length:253},(_,i)=>({
+  x:i%21*11-200,z:Math.floor(i/21)*15-173,dx:23*Math.cos(i),dz:-18*Math.sin(i),radius:2+(i%8)
+}));
+const cells=lineIndex(segments,null,12);
+assert.equal(cells.offsets[0],0);
+assert.equal(cells.offsets[1],0);
+for(let x=-321;x<=172;x+=6.5)for(let z=-282;z<=185;z+=13.5){
+  const cell=cells.bin(x,z),hits=cells.ids.subarray(cells.offsets[cell],cells.offsets[cell+1]);
+  const indices=[];
+  const bin=n=>Math.floor(n/12);
+  segments.forEach((p,i)=>{
+    if(bin(x)>=bin(Math.min(p.x,p.x+p.dx)-p.radius)&&bin(x)<=bin(Math.max(p.x,p.x+p.dx)+p.radius)&&
+       bin(z)>=bin(Math.min(p.z,p.z+p.dz)-p.radius)&&bin(z)<=bin(Math.max(p.z,p.z+p.dz)+p.radius))indices.push(i);
+  });
+  assert.deepEqual([...hits],indices);
+}

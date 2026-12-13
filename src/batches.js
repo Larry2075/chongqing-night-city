@@ -1,3 +1,4 @@
+import {packFrames} from './instance-palette.js';
 import {lampHalos} from './lamplight.js';
 import {streetLights} from './street-instances.js';
 import {addCanopies} from './canopy.js';
@@ -150,5 +151,6 @@ export function batchCity(scene,mobile=false,kit){
         (mat.userData.noReflection||mat.map&&!mat.isMeshBasicMaterial&&!mat.emissiveMap)))
       lowCost.add(o);
   });
+  packFrames(scene,lowCost);
   return {lightMap:lights.map,reflectionExclusions:[...lowCost],river,waterline};
 }

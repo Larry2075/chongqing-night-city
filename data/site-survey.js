@@ -1,6 +1,9 @@
 // Public engineering / owner references, checked 2026-11-14. Absolute elevations
 // use a common model datum. They are not a cadastral survey or live water gauge.
 export const UNIT=.35;
+// The old WGS84 drawing scale differs slightly along each horizontal axis.
+// Camera, odometer and distance reports use the same local metric correction.
+export const EAST_SCALE=.97267,NORTH_SCALE=.99849;
 export const WATER_DATUM=170;
 export const elevation = meters => (meters-WATER_DATUM)*UNIT;
 export const levels={

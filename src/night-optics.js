@@ -1,7 +1,9 @@
+import {EAST_SCALE,NORTH_SCALE} from '../data/site-survey.js';
+import {dusk} from './atmosphere.js';
 import {riverLight,atmosphere,rings} from './river-light.js';
-import {FXAAShader} from 'three/addons/shaders/FXAAShader.js';
 import * as T from 'three';
 
+import {carPosition,carMotion,foot,driveFade} from './vehicle-state.js';
 const fullscreen='varying vec2 uv0; void main(){uv0=uv;gl_Position=vec4(position.xy,0.,1.);}';
 const noise=`float hash12(vec2 a){
  vec3 p=fract(a.xyx*vec3(.1031,.1030,.0973));
@@ -23,14 +25,17 @@ float clouds(vec2 p){
 const nightShader=`
 uniform sampler2D image,zbuffer,glare,veil,localLight;
 uniform vec2 px;
-uniform mat4 invVP,vp;
+uniform mat4 rayBasis,vp;
 uniform vec3 eye;
-uniform float time,camNear,camFar;
+uniform float time,camNear,camFar,dusk,driveFade;
+uniform vec4 carPosition,carMotion,footPoint;
 varying vec2 uv0;
 ${noise}
-float linearZ(float z){return camNear*camFar/(camFar-z*(camFar-camNear));}
+float linearZ(float z){return camNear*camFar/(camNear+(1.-z)*(camFar-camNear));}
 float depthAt(vec2 uv){return linearZ(texture2D(zbuffer,uv).r);}
-vec3 world(vec2 uv,float d){vec4 p=invVP*vec4(uv*2.-1.,d*2.-1.,1.);return p.xyz/p.w;}
+// Unproject a camera-space ray before adding the eye back. This keeps
+// distant water from alternating between pavement lighting and river haze.
+vec3 worldRay(vec2 uv){return (rayBasis*vec4(uv*2.-1.,0.,1.)).xyz;}
 ${atmosphere}
 ${rings}
 float occ(vec2 uv,float z,float footprint){
@@ -90,23 +95,78 @@ vec3 film(vec3 c){
  vec3 a=c*(2.19*c+.16)/(c*(2.06*c+.78)+.175);
  return clamp(a,0.,1.);
 }
+// Filter an edge in the existing HDR colour buffer before the optical
+// pass. A local, bounded intensity keeps a single hot lamp from smearing.
+// The normal and depth used for reflections stay at the original pixel.
+vec3 shoulder(vec3 x){return sqrt(x/(x+.32));}
+float level(vec3 x){return dot(x,vec3(.29,.59,.12));}
+float lumaAt(vec2 v){return level(shoulder(texture2D(image,v).rgb));}
+float extent(vec2 mid,vec2 crossUV,vec2 stepUV,float midLevel,float limit,out float delta){
+ float dist=1.;
+ for(int k=0;k<5;k++){
+   vec2 here=mid+dist*stepUV;
+   // Measure both sides in the same bounded domain as the centre pair.
+   // Interpolating HDR first would turn a single streetlamp into two ends.
+   delta=.5*(lumaAt(here)+lumaAt(here+crossUV))-midLevel;
+   if(abs(delta)>=limit)return dist;
+   dist+=k<2?1.:2.;
+ }
+ return 10.;
+}
+vec3 antialias(vec2 uv,vec3 rgb){
+ vec2 dx=vec2(px.x,0.),dy=vec2(0.,px.y);
+ vec3 l=shoulder(texture2D(image,uv-dx).rgb),r=shoulder(texture2D(image,uv+dx).rgb);
+ vec3 b=shoulder(texture2D(image,uv-dy).rgb),t=shoulder(texture2D(image,uv+dy).rgb);
+ vec3 m=shoulder(rgb);
+ float L=level(l),R=level(r),B=level(b),T=level(t),M=level(m);
+ float hi=max(max(L,R),max(T,B)),lo=min(min(L,R),min(T,B));
+ float span=max(M,hi)-min(M,lo);
+ if(span<max(.029,.087*hi))return rgb;
+ float nw=lumaAt(uv-dx+dy),ne=lumaAt(uv+dx+dy);
+ float sw=lumaAt(uv-dx-dy),se=lumaAt(uv+dx-dy);
+ float vertical=abs(nw+ne-2.*T)+abs(sw+se-2.*B)+2.*abs(L+R-2.*M);
+ float horizontal=abs(nw+sw-2.*L)+abs(ne+se-2.*R)+2.*abs(T+B-2.*M);
+ bool isV=vertical>horizontal;
+ vec2 across=isV?dx:dy,along=isV?dy:dx;
+ float a=isV?L:B,c=isV?R:T;
+ bool positive=abs(c-M)>abs(a-M);
+ vec3 toward=positive?(isV?r:t):(isV?l:b);
+ float other=positive?c:a,average=(M+other)*.5;
+ float limit=max(.008,.27*abs(other-M));
+ vec2 p=across*(positive?1.:-1.);
+ float v1,v2;
+ float left=extent(uv,p,along,average,limit,v1),right=extent(uv,p,-along,average,limit,v2);
+ float w=.5-min(left,right)/(left+right);
+ if((left<right?v1:v2)*(M-average)>0.)w=0.;
+ float neighborhood=(2.*(L+R+T+B)+nw+ne+sw+se)/12.;
+ float subpixel=smoothstep(.045,.84,abs(neighborhood-M)/span);
+ float blend=max(w,subpixel*subpixel*.52);
+ vec3 q=mix(m,toward,blend);
+ q=mix(q,.25*(l+r+b+t),.105*subpixel+.035);
+ q*=q;
+ return .32*q/max(vec3(.0001),1.-q);
+}
 void main(){
- vec2 uv=uv0;
+ // Source survey coordinates are east / up / north. Present the corrected
+ // handedness once, without changing the shared reflection projection.
+ vec2 uv=vec2(1.-uv0.x,uv0.y);
  float d=texture2D(zbuffer,uv).r;
- vec3 p=world(uv,d),ray=normalize(p-eye);
- float dist=distance(p,eye),z=linearZ(d);
- vec4 sample0=texelFetch(image,ivec2(gl_FragCoord.xy),0);
- vec3 color=sample0.rgb;
- vec3 ax=dFdx(p),ay=dFdy(p);
+ float z=linearZ(d);
+ vec3 axis=worldRay(uv),p=eye+axis*z,ray=normalize(axis);
+ float dist=length(axis)*z;
+ vec3 color=texelFetch(image,ivec2(uv*vec2(textureSize(image,0))),0).rgb;
+ vec3 ax=-dFdx(p),ay=dFdy(p);
  vec3 n=normalize(cross(ax,ay)+vec3(0.,.00000001,0.));
  float foot=max(.0008,min(length(ax),length(ay)));
  float range=dist;
  bool sky=d>=1.;
  if(sky)color=skyline(ray);
  else{
-   // Suppress the wet-ground pass on the river. This loose band only guards
-   // nearby effects, so depth precision no longer determines the water colour.
-   if(p.y>.27||range>260.){
+   color=antialias(uv,color);
+   // A depth-buffer step grows as z². Use the projected vertical error
+   // near the river plane instead of a constant cutoff at high altitude.
+   float bank=.27+min(1.24,abs(eye.y)*z*(1.8e-7/camNear));
+   if(p.y>bank){
      vec2 lightUV=(p.xz+vec2(155.,290.))*1.34/1024.;
      vec2 lightRB=texture2D(localLight,clamp(lightUV,.002,.998)).rg;
      vec3 local=vec3(lightRB.r,dot(lightRB,vec2(.41,.65)),lightRB.g);
@@ -118,8 +178,53 @@ void main(){
      float along=1.-smoothstep(25.,57.,abs(p.x));
      float under=1.-smoothstep(5.,28.,abs(p.z-5.));
      color+=vec3(.026,.008,.0018)*bounce*along*under*diffuse*(.35+.65*up);
-     if(range<200. && up>.91 && p.y<33. && energy<.33){
+     bool vehicle=carPosition.y>0.&&distance(p.xz,carPosition.xz)<.966&&p.y>carPosition.y+.048&&p.y<carPosition.y+.66;
+     if(range<200. && up>.91 && p.y<33. && energy<.33 && !vehicle){
        color=wetStreet(color,p,ray,n,range,foot);
+     }
+     if(footPoint.y>0. && range<3.){
+       vec3 d=p-footPoint.xyz;
+       float ground=1.-smoothstep(.017,.11,abs(d.y));
+       color*=1.-.82*exp(-dot(d.xz,d.xz)*58.)*up*ground;
+     }
+     // World-space headlamps and brake lights follow the actual deck slope.
+     // Lighting existing depth samples costs no extra shadow map or draw pass.
+     if(carPosition.y>0. && range<23. && !vehicle){
+       vec2 q=p.xz-carPosition.xz;
+       float a=dot(q,carMotion.xy);
+       float b=abs(dot(q,vec2(carMotion.y,-carMotion.x)));
+       float altitude=p.y-carPosition.y-a*carPosition.w;
+       float road=1.-smoothstep(.038,.195,abs(altitude));
+       float shade=1.-smoothstep(.025,.19,max(b-.293,abs(a)-.673));
+       color*=1.-.81*shade*up*road;
+       if(a>.64){
+         float y=abs((altitude-.125)/(a*.076+.19));
+         float s=(b-.218)/(.107+.247*a);
+         float beam=exp(-s*s-y*y)*smoothstep(.68,1.94,a)*(1.-smoothstep(5.,16.,a));
+         vec3 tint=vec3(.82,.936,1.);
+         color+=beam*tint*(.053+.104*up+min(color*1.25,vec3(.27)));
+       }else if(a<-.43){
+         float l=-a-.72;
+         float s=(b-.225)/(.064+.133*max(l,0.));
+         float mirror=exp(-s*s-max(0.,l)*1.23)*smoothstep(-.055,.11,l);
+         float brake=carMotion.z;
+         color+=vec3(1.,.021,.007)*(.19+brake*.52)*mirror*up*road;
+         if(carMotion.w<-.1)color+=vec3(.37,.39,.41)*mirror*up*road;
+       }
+     }
+     if(dusk>.0 && !vehicle && p.y>.31){
+       vec3 sun=normalize(vec3(-.879,.34,-.475));
+       float direct=max(dot(sun,n),0.);
+       // Retain topography at grazing angles. Distant faces should
+       // respond to the broad twilight, not form a plane of white glare.
+       direct*=.92-.39*smoothstep(410.,1120.,range);
+       float high=smoothstep(4.,49.,p.y);
+       vec3 cold=vec3(.025,.047,.089)*(.28+.72*up+.43*high);
+       vec3 warm=vec3(.139,.054,.021)*direct*(.31+.69*high);
+       vec3 light=vec3(.26,.38,.49)+smoothstep(vec3(.0),vec3(.55),color)*1.83;
+       float spec=pow(max(0.,dot(reflect(ray,n),sun)),32.)*(1.-smoothstep(26.,340.,range));
+       color+=dusk*((cold+warm)*light*diffuse+vec3(.56,.153,.017)*spec*.145);
+       color+=dusk*min(vec3(.067),color*vec3(.27,.43,.57))*(.28+.72*high);
      }
      float height=1.-smoothstep(17.,41.,p.y);
      color+=height*diffuse*(.016+.033*up+color*.29)*local;
@@ -134,12 +239,18 @@ void main(){
        color*=1.+(m*.174+stains*.26+grit*.14)*detail*diffuse;
      }
    }
-   float fog=1.-exp(-range*(.00069+.00050*exp(-max(0.,p.y)*.024)));
+   // Keep parallax on the surveyed ridges. High air clears faster than
+   // the low, sodium-lit mist that collects on the river.
+   float fog=1.-exp(-range*(.000205+.000282*exp(-max(0.,p.y)*.023)));
+   float air=smoothstep(240.,1140.,range);
    float basin=exp(-abs(p.y-17.)*.022)*smoothstep(170.,780.,range);
-   fog+=.13*basin*(1.-fog);
+   fog+=.038*basin*(1.-fog);
    fog*=smoothstep(14.,95.,range);
-   color=mix(color,mistColor(ray)*(.18+.71*smoothstep(110.,800.,range)),fog);
-   if(range>845.)color=mix(color,skyline(ray),smoothstep(845.,1540.,range));
+   float luminance=dot(color,vec3(.299,.587,.114));
+   color*=1.+air*.14+smoothstep(.071,.33,luminance)*(.184+.61*air);
+   vec3 scattered=mistColor(ray)*(.13+.76*smoothstep(110.,890.,range));
+   color=mix(color,scattered,fog*(1.-.56*smoothstep(.058,.49,luminance))*(1.-.49*dusk));
+   if(range>1850.)color=mix(color,skyline(ray),smoothstep(1850.,3300.,range));
 
  }
  vec3 bloom=texture2D(glare,uv).rgb;
@@ -158,13 +269,13 @@ void main(){
  vec2 da=fract(drop);
  float streak=(1.-smoothstep(.02,.19,abs(da.x-.52)))*(1.-smoothstep(.015,.19,abs(da.y-.5)));
  float amount=streak*smoothstep(.87,1.,hash12(floor(drop)));
- color+=amount*(vec3(.013,.017,.021)+min(.42*fogGlow,vec3(.10)));
+ color+=(1.-dusk)*amount*(vec3(.013,.017,.021)+min(.42*fogGlow,vec3(.10)));
  vec2 q=(uv-.5)*vec2(1.28,1.);
  color*=1.05*(1.-dot(q,q)*.40);
  color=film(max(color-vec3(.0019,.00225,.0028),vec3(0.))*vec3(1.072,1.046,1.034));
  vec3 display=mix(12.92*color,1.055*pow(color,vec3(1./2.4))-.055,step(vec3(.0031308),color));
  display+=(hash12(floor(uv/px))-.5)*.009;
- gl_FragColor=vec4(clamp(display,0.,1.),1.);
+ gl_FragColor=vec4(mix(clamp(display,0.,1.),vec3(.027,.042,.071),driveFade),1.);
 }`;
 
 export function nightRenderer(R,scene,w,h,mobile,{lightMap,reflectionExclusions,river,waterline}){
@@ -179,21 +290,17 @@ export function nightRenderer(R,scene,w,h,mobile,{lightMap,reflectionExclusions,
  const mirrored=new T.PerspectiveCamera(),flip=new T.Matrix4().makeScale(1,-1,1);
  const flipPlane=flip.clone().setPosition(0,-.04,0);
  mirrored.matrixAutoUpdate=false;
- const aaTarget=new T.WebGLRenderTarget(w,h,{type:T.UnsignedByteType,depthBuffer:false});
- const aa=new T.ShaderMaterial({...FXAAShader,uniforms:T.UniformsUtils.clone(FXAAShader.uniforms),depthTest:false,depthWrite:false});
- aa.uniforms.resolution.value.set(1/w,1/h);
- aa.uniforms.tDiffuse.value=aaTarget.texture;
  const screen=new T.Scene(),flat=new T.OrthographicCamera(-1,1,1,-1,0,1);
  const quad=new T.Mesh(new T.PlaneGeometry(2,2),null);quad.frustumCulled=false;screen.add(quad);
  const uniforms=values=>Object.fromEntries(Object.entries(values).map(([key,value])=>[key,{value}]));
- const u=uniforms({image:color.texture,zbuffer:color.depthTexture,glare:tight.texture,veil:wide.texture,
+ const u=uniforms({carPosition,carMotion,footPoint:foot,image:color.texture,zbuffer:color.depthTexture,glare:tight.texture,veil:wide.texture,
    mirrorMap:mirror.texture,localLight:lightMap,px:new T.Vector2(1/w,1/h),mirPx:new T.Vector2(1/mirror.width,1/mirror.height),
-   invVP:new T.Matrix4(),vp:new T.Matrix4(),eye:new T.Vector3(),time:0,camNear:0,camFar:0});
+   rayBasis:new T.Matrix4(),vp:new T.Matrix4(),eye:new T.Vector3(),time:0,camNear:0,camFar:0});
  // Perspective interpolation gives a stable water position even at the far
  // bank. Drawing it last among opaque objects leaves only visible fragments
  // to shade and lets transparent lights blend over the real river colour.
  const surface=new T.ShaderMaterial({
-   uniforms:{mirrorMap:u.mirrorMap,px:u.px,mirPx:u.mirPx,eye:u.eye,time:u.time,boat:{value:waterline}},
+   uniforms:{dusk,mirrorMap:u.mirrorMap,px:u.px,mirPx:u.mirPx,eye:u.eye,time:u.time,boat:{value:waterline}},
    defines:{WATER_TAPS:mobile?6:12,BOATS:waterline.length},
    vertexShader:`varying vec3 surface;
      void main(){
@@ -204,7 +311,7 @@ export function nightRenderer(R,scene,w,h,mobile,{lightMap,reflectionExclusions,
      uniform sampler2D mirrorMap;
      uniform vec2 px,mirPx;
      uniform vec3 eye;
-     uniform float time;
+     uniform float time,dusk;
      varying vec3 surface;
      vec2 uv0;
      ${noise}
@@ -217,6 +324,7 @@ export function nightRenderer(R,scene,w,h,mobile,{lightMap,reflectionExclusions,
      }`
  });
  for(const mesh of river){mesh.material=surface;mesh.renderOrder=10;}
+ u.dusk=dusk;u.driveFade=driveFade;
  const final=new T.ShaderMaterial({uniforms:u,vertexShader:fullscreen,fragmentShader:nightShader,
    defines:{AO_TAPS:mobile?4:10,SSR_TAPS:mobile?9:16},depthWrite:false,depthTest:false});
  const blur=new T.ShaderMaterial({uniforms:uniforms({source:null,direction:new T.Vector2(),threshold:0}),vertexShader:fullscreen,
@@ -249,17 +357,31 @@ export function nightRenderer(R,scene,w,h,mobile,{lightMap,reflectionExclusions,
    w=width;h=height;
    const down=(rt,factor)=>rt.setSize(Math.round(w/factor),Math.round(h/factor));
    down(color,1);down(mirror,mobile?3.5:2.6);
-   down(tight,4);down(tmp,4);down(wide,12);down(tempWide,12);down(aaTarget,1);
+   down(tight,4);down(tmp,4);down(wide,12);down(tempWide,12);
    R.setSize(w,h,false);
-   aa.uniforms.resolution.value.set(1/w,1/h);
    u.px.value.set(1/w,1/h);u.mirPx.value.set(1/mirror.width,1/mirror.height);
  }
- return function draw(view,seconds){
+ // The stored building and bridge surveys share an older linear map
+ // projection. Correct its anisotropy at the camera. One scale per world
+ // axis also preserves the registration of all floor and collision queries.
+ const view=new T.PerspectiveCamera(),axis=new T.Vector3(),origin=new T.Vector3();
+ const metric=new T.Vector3(EAST_SCALE,1,NORTH_SCALE);
+ const fromMetres=new T.Matrix4().makeScale(1/metric.x,1,1/metric.z);
+ view.matrixAutoUpdate=false;
+ return function draw(source,seconds){
+    source.updateMatrixWorld();
+    source.getWorldDirection(axis).multiply(metric).normalize();
+    view.position.copy(source.position);view.aspect=source.aspect;
+    view.near=source.near;view.far=source.far;
+    view.matrix.identity().lookAt(origin,axis,source.up).premultiply(fromMetres).setPosition(source.position);
+    view.matrixWorldNeedsUpdate=true;
+    view.projectionMatrix.copy(source.projectionMatrix);
+    view.projectionMatrixInverse.copy(source.projectionMatrixInverse);
     if(view.aspect!==aspect)fit(view.aspect);
     view.updateMatrixWorld();
     u.camNear.value=view.near;u.camFar.value=view.far;u.eye.value.copy(view.position);
     u.time.value=seconds;
-    u.invVP.value.multiplyMatrices(view.matrixWorld,view.projectionMatrixInverse);
+    u.rayBasis.value.copy(view.matrixWorld).setPosition(0,0,0).multiply(view.projectionMatrixInverse);
     u.vp.value.multiplyMatrices(view.projectionMatrix,view.matrixWorldInverse);
     // Reflect both basis and projection. Off-axis projection is used by the dolly zoom.
     mirrored.matrix.multiplyMatrices(flipPlane,view.matrixWorld).multiply(flip);
@@ -277,7 +399,6 @@ export function nightRenderer(R,scene,w,h,mobile,{lightMap,reflectionExclusions,
     R.setClearColor(0x08111e,1);R.setRenderTarget(color);R.render(scene,view);
     filter(color,tmp,1.95,0,1);filter(tmp,tight,0,2.35,0);
     filter(tight,tempWide,12,0,0);filter(tempWide,wide,0,13,0);
-    quad.material=final;R.setRenderTarget(aaTarget);R.render(screen,flat);
-    quad.material=aa;R.setRenderTarget(null);R.render(screen,flat);
+    quad.material=final;R.setRenderTarget(null);R.render(screen,flat);
  };
 }

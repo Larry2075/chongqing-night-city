@@ -1,50 +1,60 @@
-// One indexed surface per district tile. A boundary vertex can occur in two tiles,
-// but both copies are sampled from the same source XY. The survey remains unchanged.
-export function terrainTiles(points,height) {
-  const tiles=new Map();
-  for(let i=0;i<points.length;i+=6){
-    const cx=Math.floor((points[i]+points[i+2]+points[i+4])/432);
-    const cz=Math.floor((points[i+1]+points[i+3]+points[i+5])/432);
-    const key=cz*256+cx;
-    if(!tiles.has(key))tiles.set(key,{lookup:new Map(),vertices:[],indices:[]});
-    const {lookup,vertices,indices}=tiles.get(key);
-    for(let j=i;j<i+6;j+=2){
-      const x=points[j],z=points[j+1],id=Math.round(x*10000)*33554432+Math.round(z*10000);
-      let index=lookup.get(id);
-      if(index===undefined){
-        index=vertices.length/3;
-        lookup.set(id,index);
-        vertices.push(x,height(x,z),z);
-      }
-      indices.push(index);
-    }
-  }
-  return Array.from(tiles.values(),({vertices,indices})=>({
-    vertices:new Float32Array(vertices),indices:vertices.length/3>65534?new Uint32Array(indices):new Uint16Array(indices)
-  }));
-}
-
-export function decodeTerrain(bytes){
+// All tiles share one snapped lattice. The river and the outer mountain belt
+// meet the same mesh. Only one tile needs decoding at a time.
+export function* decodeTerrain(bytes){
   let k=0;
-  function read(){
+  function unsigned(){
     let n=0,s=0,b;
-    do {
-      if(k>=bytes.length||s>28)throw Error('Invalid terrain packet');
-      b=bytes[k++]; n|=(b&127)<<s; s+=7;
-    } while(b&128);
-    return (n>>>1)^-(n&1);
+    do{
+      if(k>=bytes.length||s>28)throw Error('Invalid relief packet');
+      b=bytes[k++];n|=(b&127)<<s;s+=7;
+    }while(b&128);
+    return n>>>0;
   }
-  const tiles=[];
-  const count=read();
+  function read(){
+    const n=unsigned();return (n>>>1)^-(n&1);
+  }
+  const count=read(),end=Array.from({length:7},unsigned);
+  if(!Number.isInteger(count)||count<1||count>1024)throw Error('Relief tile count');
+  let offset=k;
+  const cursor=end.map((size,j)=>{
+    const start=offset;end[j]=offset+=size;return start;
+  });
+  if(offset!==bytes.length)throw Error('Relief stream size');
   for(let t=0;t<count;t++){
-    const n=read(),m=read(),vertices=new Float32Array(n*3),indices=n>65534?new Uint32Array(m):new Uint16Array(m);
+    k=cursor[0];
+    const center=[read(),read(),read()],scale=1/read(),n=read(),m=read();
+    if(n<1||n>65535||m<3||m%3||m/3>end[5]-cursor[5])throw Error('Relief tile dimensions');
+    cursor[0]=k;
+    const positions=new Int16Array(n*3),indices=new Uint16Array(m),cover=new Uint8Array(n);
     for(let axis=0;axis<3;axis++){
-      let value=0;
-      for(let i=axis;i<vertices.length;i+=3)vertices[i]=(value+=read())/10000;
+      k=cursor[axis+1];let value=0;
+      for(let i=axis;i<positions.length;i+=3)positions[i]=value+=read();
+      cursor[axis+1]=k;
     }
-    let index=0;
-    for(let i=0;i<m;i++)indices[i]=index+=read();
-    tiles.push({vertices,indices});
+    cover.set(bytes.subarray(cursor[4],cursor[4]+n));cursor[4]+=n;
+    // Replay the reversed edge of an earlier triangle, then recover its
+    // new neighbour. All back references are local to this Uint16 tile.
+    const tags=cursor[5];cursor[5]+=m/3;k=cursor[6];
+    let next=0;
+    function vertex(age){
+      if(age>next)throw Error('Invalid relief vertex');
+      return age?next-age:next++;
+    }
+    for(let i=0;i<m;i+=3){
+      const tag=bytes[tags+i/3];
+      if(tag){
+        const edge=i-(tag>120?tag-120:Math.floor(tag/10));
+        if(edge<0||edge>=i)throw Error('Invalid relief edge');
+        indices[i]=indices[edge%3===2?edge-2:edge+1];
+        indices[i+1]=indices[edge];
+        indices[i+2]=vertex(tag>120?unsigned():tag%10);
+      }else{
+        indices[i]=vertex(unsigned());indices[i+1]=vertex(unsigned());indices[i+2]=vertex(unsigned());
+      }
+    }
+    cursor[6]=k;
+    if(next!==n)throw Error('Relief vertex count mismatch');
+    yield {positions,indices,cover,center,scale};
   }
-  return tiles;
+  if(cursor.some((value,j)=>value!==end[j]))throw Error('Trailing relief packet data');
 }

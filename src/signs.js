@@ -5,14 +5,38 @@ import * as T from 'three';
 export function signMaterial(styles) {
   const m=new T.MeshBasicMaterial({side:T.DoubleSide});
   const paper=styles.map(([bg])=>new T.Color(bg)),ink=styles.map(([,fg])=>new T.Color(fg));
-  m.customProgramCacheKey=()=> 'letterpress-'+styles.length;
+  m.customProgramCacheKey=()=>{
+    const {count,plain}=m.map.userData.panels;
+    return 'letterpress-'+styles.length+'-'+count+'-'+Number(plain);
+  };
   m.onBeforeCompile=shader=>{
+    const {boxes,count,w,h,plain}=m.map.userData.panels;
+    const {width,height}=m.map.image;
     shader.uniforms.paper={value:paper};
     shader.uniforms.ink={value:ink};
-    shader.fragmentShader=`uniform vec3 paper[${styles.length}],ink[${styles.length}];\n`+
+    shader.uniforms.signBounds={value:boxes};
+    shader.uniforms.tileShape={value:new T.Vector4(w,h,1/width,1/height)};
+    const frame=plain?'band(edge,9.,2.)*.53':'max(band(edge,8.,3.),band(edge,14.,1.)*.47)';
+    shader.fragmentShader=`uniform vec3 paper[${styles.length}],ink[${styles.length}];
+      uniform highp sampler2D signBounds;
+      uniform vec4 tileShape;
+      float band(float d,float x,float size){
+        float aa=max(.05,fwidth(d));
+        return clamp((.5*(size+aa)-abs(d-x))/aa,0.,min(1.,size/aa));
+      }
+`+
       shader.fragmentShader.replace('#include <map_fragment>',`
-        int style=int(floor(vMapUv.x));
-        float lettering=texture2D(map,vMapUv).r;
+        int style=clamp(int(floor(vMapUv.x)),0,${styles.length-1});
+        vec2 tile=vec2(fract(vMapUv.x),1.-vMapUv.y)*vec2(4.,${Math.ceil(count/4)}.);
+        int slot=clamp(int(floor(tile.x)+4.*floor(tile.y)),0,${count-1});
+        vec4 box=texelFetch(signBounds,ivec2(slot,0),0);
+        vec2 p=fract(tile)*tileShape.xy,lo=mod(box.zw,1024.),hi=lo+floor(box.zw/1024.);
+        vec2 gap=max(lo-p,p-hi);
+        float mask=1.-smoothstep(.0,2.,max(gap.x,gap.y));
+        float lettering=texture2D(map,(p+box.xy)*tileShape.zw).r*mask;
+        vec2 q=min(fract(tile),1.-fract(tile))*vec2(512.,128.);
+        float edge=min(q.x,q.y);
+        lettering=max(lettering,${frame});
         vec3 surface=mix(paper[style],ink[style]*1.16,lettering);
         diffuseColor.rgb*=surface;`);
   };
@@ -37,14 +61,10 @@ export function streetSigns(put,tex) {
   function finish(){
     const cols=4,lines=Math.ceil(rows.length/cols);
     const m=signMaterial(styles);
-    m.map=tex(512*cols,128*lines,(c,w,h)=>{
-      c.fillStyle='#000';c.fillRect(0,0,w,h);
-      rows.forEach(({text,vertical,subtitle,aspect},id)=>{
-        c.save();c.translate(id%cols*512,Math.floor(id/cols)*128);
+    m.map=tex(512*cols,128*lines,(c,id)=>{
+        const {text,vertical,subtitle,aspect}=rows[id];
         if(vertical){c.translate(512,0);c.rotate(Math.PI/2);c.scale(1,512/384);}
         const W=vertical?128:512,H=vertical?384:128;
-        c.strokeStyle='#fff';c.lineWidth=3;c.strokeRect(8,8,W-16,H-16);
-        c.strokeStyle='#777';c.lineWidth=1;c.strokeRect(14,14,W-28,H-28);
         c.fillStyle='#fff';c.textAlign='center';c.textBaseline='middle';
         if(vertical) {
           c.font='bold 64px "PingFang SC","Microsoft YaHei",sans-serif';
@@ -58,14 +78,12 @@ export function streetSigns(put,tex) {
             c.fillText(subtitle,W/2,H*.77,W-58);
           }
         }
-        c.restore();
-      });
-    },[1,1],'mask');
+    },[1,1],{count:rows.length,plain:false});
     for(const {mesh,slot,style,vertical} of items){
       const uv=mesh.geometry.attributes.uv;
       for(let i=0;i<4;i++){
         const u=uv.getX(i),v=uv.getY(i);
-        const s=vertical?v:u,t=vertical?u:1-v;
+        const s=vertical?v:1-u,t=vertical?1-u:1-v;
         uv.setXY(i,style+(slot%cols+.003+.994*s)/cols,1-(Math.floor(slot/cols)+.008+.984*t)/lines);
       }
       mesh.material=m;

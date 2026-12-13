@@ -46,3 +46,62 @@ assert(Object.values(failures).every(rows=>rows.length===0),'Navigation/flight s
 assert.equal(consecutive.length,0,'A continuous walking route was interrupted');
 assert(maxStep<2.5,'Flight camera discontinuity');
 console.log(`Navigation and ${flightDuration/1000}-second camera checks passed.`);
+
+// Verify the compressed collision index used after initial scene assembly.
+d.compact();
+const {ropeCamera,ropePoint,ropeProgress}=await import('../src/rope-route.js');
+let carSamples=0,chaseSamples=0;
+for(let i=0;i<=1800;i++)for(const track of [-1,1])for(const side of [-.55,0,.55]){
+  const {x,y,z}=ropePoint(i/1800,track,side);
+  assert(!d.blocked(x,y+.15,z,.16,true),`Cable car obstruction at ${i}, ${track}, ${side}`);
+  carSamples++;
+}
+for(let i=0;i<=4360;i++){
+  const {x,y,z}=ropeCamera(i/10);
+  const near=ropePoint(ropeProgress(i/10),1);
+  assert(!d.blocked(x,y,z,.14,true),`Cable camera obstruction at ${i/10} s`);
+  for(let q=.12;q<1;q+=.12){
+    assert(!d.blocked(x+(near.x-x)*q,y+(near.y+.97-y)*q,z+(near.z-z)*q,.13,true),
+      `Cable car occluded at ${i/10} s`);
+  }
+  chaseSamples++;
+}
+const {createMotor,dismount,departures,nearestDeparture}=await import('../src/motor.js');
+const {routes}=await import('../src/scenic-roads.js');
+const motor=createMotor();
+let stops=0,furthest=0;
+for(const key of ['qian','hongya','arch','north','south','central']){
+  const r=routes[departures[key].road];
+  for(let s=1.5;s<r.length;s+=1.5)for(const dir of r.loop?[1]:[-1,1]){
+    motor.depart(key,s,dir);
+    const m=motor.state,landing=dismount(m,d);
+    assert.equal(typeof landing,'object',`Failed to exit on ${r.id} at ${s}`);
+    const {x,y,z,drive}=landing;
+    assert(!d.blocked(x,y+EYE_HEIGHT,z,BODY_RADIUS));
+    assert(d.floors(x,z).some(h=>Math.abs(h-y)<.01));
+    if(!m.tunnel){
+      const distance=Math.hypot(m.x-x,m.z-z);
+      furthest=Math.max(furthest,distance);
+      assert(distance<14,`No nearby safe sidewalk on ${r.id} at ${s} in direction ${dir}`);
+    }
+    const rejoin=nearestDeparture({...landing,rejoin:drive},m);
+    assert.deepEqual(rejoin,{key,s:m.s,dir},'Re-entered the car on another road or level');
+    stops++;
+  }
+}
+console.log(JSON.stringify({carSamples,chaseSamples,stops,furthest}));
+
+// Walk straight in from the signed drop-off along Zourong Road.
+const {square}=await import('../src/central-grade.js');
+motor.depart('central');
+const drop=dismount(motor.state,d);
+let floor=drop.y,walked=0;
+for(let s=0;s<29;s+=.052){
+  const x=drop.x-Math.sin(drop.yaw)*s,z=drop.z-Math.cos(drop.yaw)*s;
+  if(Math.hypot(x-square.x,z-square.z)<4.22)break;
+  const candidates=d.floors(x,z).filter(h=>h-floor<.24&&floor-h<.28&&!d.blocked(x,h+EYE_HEIGHT,z,BODY_RADIUS));
+  assert(candidates.length,'Blocked walk to the clock tower at '+s);
+  floor=candidates.sort((a,b)=>Math.abs(a-floor)-Math.abs(b-floor))[0];
+  walked=s;
+}
+assert(walked>28);

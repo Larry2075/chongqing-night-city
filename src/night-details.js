@@ -1,6 +1,7 @@
 import {buildCruisers} from './cruisers.js';
 import * as THREE from 'three';
 import { geo, terrainHeight, inside, nearestWalk } from './geography.js';
+import {roadAt} from './scenic-roads.js';
 import { riverwalks } from './river-route.js';
 
 export function buildNightDetails({box,put,mat,beam,panel,tex,TICK,NOINK}) {
@@ -29,7 +30,7 @@ export function buildNightDetails({box,put,mat,beam,panel,tex,TICK,NOINK}) {
       for(let d=7;d<L;d+=12) {
         const t=d/L,x=ax+dx*t,z=az+dz*t,y=ay+(by-ay)*t;
         const side=name==='nanan'?1:-1,px=x+nx*side*4.8,pz=z+nz*side*4.8;
-        if(!(name==='yuzhong'&&px>292&&px<332&&pz>179&&pz<201)&&Object.values(geo.lands).some(r=>inside(r,px,pz))) {
+        if(!(roadAt(px,pz)?.distance<6.1)&&!(name==='yuzhong'&&px>292&&px<332&&pz>179&&pz<201)&&Object.values(geo.lands).some(r=>inside(r,px,pz))) {
           const h=terrainHeight(px,pz);
           box(.8,.23,.65,steel,px,h+.115,pz);
           box(.18,3.2,.18,trunk,px,h+1.9,pz);
@@ -52,7 +53,7 @@ export function buildNightDetails({box,put,mat,beam,panel,tex,TICK,NOINK}) {
       const [x,z]=coast[i];
       for(const offset of [8,16]) {
         const px=x+(name==='nanan'?offset:-offset),pz=z+(name==='peninsula'?-offset:0);
-        if(!inside(coast,px,pz)||nearestWalk(px,pz).distance<6|| (px>205&&px<365&&pz>45&&pz<220))continue;
+        if(!inside(coast,px,pz)||roadAt(px,pz)?.distance<6.1||nearestWalk(px,pz).distance<6|| (px>205&&px<365&&pz>45&&pz<220))continue;
         if(px>-175&&px<145&&pz<30)continue;
         const y=terrainHeight(px,pz);
         put(new THREE.Mesh(leaf,foliage),px,y+2.4,pz).scale.set(2.4,3,2.4);

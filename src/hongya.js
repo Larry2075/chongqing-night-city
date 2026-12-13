@@ -358,6 +358,7 @@ export function buildHongya({scene,mat,tex,district,rnd}) {
   function lettering(text,x,y,z,width,height,vertical=false,hero=false){
     const n=Array.from(text).length;
     const map=texture(vertical?160:hero?768:512,vertical?512:256,(c,w,h)=>{
+      c.translate(w,0);c.scale(-1,1);
       c.font='900 '+(vertical?122:hero?217:160)+'px "STKaiti","Kaiti SC","KaiTi","Songti SC",serif';
       c.textAlign='center';c.textBaseline='middle';
       [...text].forEach((glyph,i)=>{
@@ -450,20 +451,20 @@ export function buildHongya({scene,mat,tex,district,rnd}) {
   }
   function upperGate(){
     for(const [i,x] of [-10.7,-9,-7.3].entries()){
-      instance(plane,windows[i===1?4:3],1.57,2.13,1,x,27.27,-28.312,Math.PI);
+      instance(plane,windows[i===1?4:3],1.57,2.13,1,x,27.27,-20.812,Math.PI);
       for(const side of [-1,1]){
-        block(.112,2.66,.19,oak,x+side*.826,27.44,-28.36);
-        block(.043,.35,.067,brass,x+side*.078,27.23,-28.39);
+        block(.112,2.66,.19,oak,x+side*.826,27.44,-20.86);
+        block(.043,.35,.067,brass,x+side*.078,27.23,-20.89);
       }
-      block(1.58,.103,.21,oak,x,28.35,-28.41);
+      block(1.58,.103,.21,oak,x,28.35,-20.91);
     }
     for(const x of [-10.94,-7.06]){
-      instance(post,lacquer,.235,3.47,.235,x,27.88,-29.46);
-      instance(post,stone,.37,.43,.37,x,26.35,-29.46);
-      block(.42,.135,.41,brass,x,28.48,-29.46);
-      lantern(x,29.59,-30.13,1.1,.12);
+      instance(post,lacquer,.235,3.47,.235,x,27.88,-21.96);
+      instance(post,stone,.37,.43,.37,x,26.35,-21.96);
+      block(.42,.135,.41,brass,x,28.48,-21.96);
+      lantern(x,29.59,-22.63,1.1,.12);
     }
-    block(4.4,.07,.28,brass,-9,28.56,-29.97);
+    block(4.4,.07,.28,brass,-9,28.56,-22.47);
   }
   function finish(){
     const geometry=new THREE.BufferGeometry();

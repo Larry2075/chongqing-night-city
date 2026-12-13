@@ -1,3 +1,4 @@
+import {jiabinZ,localZ} from './bank.js';
 import { levels, coreHeight } from '../data/site-survey.js';
 // Least-squares centerline of OSM ways 345984427 and 804790928, in scene coordinates.
 export const qiansimenX = z => 52.73471188 - .40226658 * z;
@@ -12,7 +13,7 @@ export const bridgeZ = x => {
 export const eastBridgeZ=x=>-130.7405+(x-300.4345)*(-77.508/263.028);
 
 
-export const lowerQuay=[[145,3.5,20],[145,3.5,40],[112,3.5,47],[82,3.5,40],[53,3.5,39],[42,3.5,34],[22,3.5,20]];
+export const lowerQuay=[[145,3.5,20],[145,3.5,40],[125,3.5,47],[119,3.5,55],[103,3.5,62],[82,3.5,56],[57,3.5,50],[42,3.5,40.7],[22,3.5,34.6]];
 
 export const riverwalks = {
   yuzhong: [[140,2.12,20],[140.5,2.20,34],[160.5,2.8,67],[164,2.96,76],[197,3.6,107],
@@ -38,7 +39,12 @@ riverwalks.jiangbei=riverwalks.jiangbei.slice(0,17).map(([x,y,z])=>[x,levels.ban
 riverwalks.jiangbei.push([-114,levels.bankRoad,864],[-124,levels.bankRoad,879],[-124,levels.bankRoad,bridgeZ(-124)-7.4]);
 riverwalks.nanan=riverwalks.nanan.slice(0,16).map(([x,y,z])=>[x,levels.bankRoad,z]);
 riverwalks.nanan.push([190,levels.bankRoad,894],[196,levels.bankRoad,896],[209,levels.bankRoad,896],[220,levels.bankRoad,912],[247.2,levels.bankRoad,917]);
-riverwalks.nanan.splice(1,0,[544,levels.bankRoad,-191],[544,levels.bankRoad,-176]);
+// Keep the promenade riverward of Nanbin Road. Use transverse crossings
+// at the two lift approaches rather than sending walkers along a traffic lane.
+riverwalks.nanan.splice(1,5,...[[544,-191],[535,-186],[535,-168],[539,-47],[541,51],[531,130],[519,225]].map(([x,z])=>[x,levels.bankRoad,z]));
+riverwalks.nanan[14][0]=185;
+riverwalks.nanan[15][0]=171;
+riverwalks.nanan[18]=[180,levels.bankRoad,894];
 riverwalks.jiangbei.splice(8,0,[88,levels.bankRoad,441],[87.8,levels.bankRoad,453.5]);
 riverwalks.bridgewalk=[[-128,archDeck(-128),bridgeZ(-128)],[-124,archDeck(-124),bridgeZ(-124)-7.4],
   [245,archDeck(245),bridgeZ(245)-7.4],[250,archDeck(250),bridgeZ(250)],[277,archDeck(277),bridgeZ(277)]];
@@ -70,9 +76,17 @@ export const liftConnections=[
 ];
 riverwalks.archSouthAccess=[[247.2,archDeck(247.2),917],[247.2,archDeck(247.2),bridgeZ(247.2)-7.4],[250,archDeck(250),bridgeZ(250)]];
 riverwalks.plazaAccess=[[312,levels.riverwalk,205],[327,levels.riverwalk,198],[321,levels.square,183]];
-riverwalks.hongyaQuayAccess=[[22,levels.riverwalk,20],[17,levels.riverwalk,20],[17,coreHeight(2.28),14.18],[22,coreHeight(2.28),14.18]];
+riverwalks.hongyaQuayAccess=[lowerQuay.at(-1),[16,levels.riverwalk,33.16],[16,levels.jiabin,jiabinZ(16)+4.32],[22,levels.jiabin,jiabinZ(22)+4.32]];
 // East crossing retains the mapped bridge line but now meets the 180m and 193m walks.
-riverwalks.dongshuimen=[358,378,394,526,537,547].map(x=>[x,23,eastBridgeZ(x)+3.65]);
+riverwalks.dongshuimen=[358,378,394,526,537,547,562].map(x=>[x,23,eastBridgeZ(x)+3.65]);
+// Continue the sidewalks beyond the lifts so drivers reach the correct
+// level on the viaduct, even between the eastern tunnel mouth and the river.
+riverwalks.eastRamp=[[235.7,-120.7],[241.6,-118.9],[247.8,-117.5],[254.2,-116.7],
+  [260.8,-117.1],[266.9,-118],[275.9,-120.2],[287.6,-123.4],[300.44,eastBridgeZ(300.44)+3.65],
+  [358,eastBridgeZ(358)+3.65]].map(([x,z])=>[x,23,z]);
+const archSide=x=>[x,archDeck(x),bridgeZ(x)-7.4];
+riverwalks.archWestRamp=[-146,-124].map(archSide);
+riverwalks.archEastRamp=[245,286,327].map(archSide);
 riverwalks.yuzhong.at(-1)[2]=eastBridgeZ(358)+3.65;
 riverwalks.eastSouthAccess=[[547,levels.bankRoad,eastBridgeZ(547)+3.65],[551,levels.bankRoad,-195]];
 
@@ -114,7 +128,7 @@ export function riverArea(x,y,z) {
   if(nearest) return [nearest.title,nearest.next];
   if(x>205 && x<364 && z>48 && z<183) return ['重庆来福士','沿广场大梯道 → 朝天门码头'];
   if(z<-16 && x<-35 && x>-116 && z>-80) return ['戴家巷','下崖壁步道 → 嘉滨路'];
-  if(x>-35 && x<40 && z>-46 && z<17) return [z<-17?'沧白路':'洪崖洞 · 嘉滨路','沿江向东 → 朝天门广场'];
+  if(x>-35 && x<40 && z>-46 && z<jiabinZ(x)+10) return [localZ(x,z)<-17?'沧白路':'洪崖洞 · 嘉滨路','沿江向东 → 朝天门广场'];
   if(z>197 && z<890 && x<195) return ['江北岸 · 江滩步道','向千厮门大桥 → 洪崖洞'];
   if(x>395 || (x>169 && z>490)) return ['南岸 · 长江沿岸','朝天门大桥 → 江北岸'];
   return ['重庆 · 两江沿岸',''];

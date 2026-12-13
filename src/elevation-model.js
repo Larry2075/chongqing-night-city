@@ -1,6 +1,15 @@
 import * as THREE from 'three';
 import {coreHeight,CORE_SLOPE} from '../data/site-survey.js';
-export function calibratedDistrict(world) {
+import {onBank,bankPoint,bankAngle,bankOffset} from './bank.js';
+const alongBank=new THREE.Matrix4().makeRotationY(-bankAngle).setPosition(0,0,bankOffset);
+export function calibratedDistrict(world,bank=false) {
+  if(bank){
+    const polygon=(rings,base,top)=>world.polygon(rings.map(r=>r.map(p=>onBank(...p))),coreHeight(base),coreHeight(top));
+    return {...world,polygon,
+      path:(points,width,above)=>world.path(points.map(([x,y,z])=>bankPoint([x,coreHeight(y),z])),width,above),
+      block:(x,z,w,d,base,top)=>polygon([[[x-w/2,z-d/2],[x+w/2,z-d/2],[x+w/2,z+d/2],[x-w/2,z+d/2]]],base,top)
+    };
+  }
   return {...world,
     path:(points,width,above)=>world.path(points.map(([x,y,z])=>[x,coreHeight(y),z]),width,above),
     block:(x,z,w,d,base,top)=>world.block(x,z,w,d,coreHeight(base),coreHeight(top)),
@@ -8,7 +17,11 @@ export function calibratedDistrict(world) {
     terrain:(ring,y)=>world.terrain(ring,coreHeight(y))
   };
 }
-export function calibrateCoreObjects(objects) {
+export function calibrateCoreObjects(objects,bank=false) {
+  calibrate(objects);
+  if(bank)for(const object of objects)if(!object.userData.worldElevation)object.applyMatrix4(alongBank);
+}
+function calibrate(objects) {
   const high=new THREE.Matrix4().makeScale(1,CORE_SLOPE,1);
   high.elements[13]=coreHeight(2.28)-2.28*CORE_SLOPE;
   const low=new THREE.Matrix4().makeScale(1,coreHeight(1),1);

@@ -1,49 +1,28 @@
+import {buildRopeway} from './ropeway.js';
+import {buildSquare} from './jiefangbei.js';
 import {streetSigns} from './signs.js';
 import * as THREE from 'three';
-import {mergeVertices} from 'three/addons/utils/BufferGeometryUtils.js';
-import {riverCliff} from './escarpment.js';
+import {buildEscarpment} from './escarpment.js';
 import {spindleTower,bridgeEdgeDetails,bridgeLandmarks,qianStays} from './bridge-details.js';
 import { buildDistrict } from './district.js';
 import { buildFrontages } from './frontages.js';
 import { buildHongya } from './hongya.js';
 import { buildRivers } from './rivers.js';
 import { qiansimenX } from './geography.js';
-import { lowerQuay } from './river-route.js';
+import {buildJiabin} from './jiabin.js';
 import { buildTransport } from './transport.js';
 import { coreHeight, CORE_SLOPE, UNIT } from '../data/site-survey.js';
 import { calibratedDistrict, calibrateCoreObjects } from './elevation-model.js';
 
 export function buildChongqing({ scene, box, mat, tex, put, rnd, TICK, NOINK, GLOW, LOOP, district:worldDistrict }) {
-  const district=calibratedDistrict(worldDistrict);
+  const district=calibratedDistrict(worldDistrict,true);
+  const bridgeDistrict=calibratedDistrict(worldDistrict);
   const before=new Set(scene.children);
-  box.localHeights?.(true);
+  box.localHeights?.('bank');
   const wood = mat('#713837');
   const darkWood = mat('#342a3d');
   const stone = mat('#49475b');
-  const cliff = ['#2f3433','#323536','#2b3538','#353535'].map(color=>riverCliff(mat(color,{roughness:.95})));
-  const strata=(seed)=>{
-    const shell=new THREE.DodecahedronGeometry(1,3);
-    shell.deleteAttribute('normal');shell.deleteAttribute('uv');
-    const rock=mergeVertices(shell,.00001),v=rock.attributes.position;
-    rock.setAttribute('uv',new THREE.BufferAttribute(new Float32Array(v.count*2),2));
-    for(let i=0;i<v.count;i++){
-      const x=v.getX(i),y=v.getY(i),z=v.getZ(i);
-      const cut=.09*Math.cos(4.2*x+3.3*y+1.72*seed)*Math.sin(z*6.3-seed+3.22*y);
-      const r=.963+cut+.048*Math.sin(11.33*x+8.*y+z*3.1+seed);
-      v.setXYZ(i,x*r,y*.87+Math.sin(18*y+seed)*.027,z*r);
-    }
-    // Smooth the large rock facets while retaining sharp breaks in the strata.
-    rock.computeVertexNormals();
-    const normals=rock.attributes.normal,direction=new THREE.Vector3(),n=new THREE.Vector3();
-    for(let i=0;i<v.count;i++){
-      direction.fromBufferAttribute(v,i).normalize();
-      n.fromBufferAttribute(normals,i).lerp(direction,.65).normalize();
-      normals.setXYZ(i,n.x,n.y,n.z);
-    }
-    rock.userData.strata=true;
-    return rock;
-  };
-  const leaf = ['#263f4a','#304e53','#38535b'].map(color => mat(color));
+
   const roof = mat('#302738');
   const gold = mat('#ffb353', { emissive:'#ff972f', emissiveIntensity:1.75 });
   const amber = mat('#ffe5a0', { emissive:'#ffc45d', emissiveIntensity:1.85 });
@@ -53,11 +32,14 @@ export function buildChongqing({ scene, box, mat, tex, put, rnd, TICK, NOINK, GL
   const river = mat('#192d49', { emissive:'#101b34', emissiveIntensity:.42 });
   river.name='river';
   const line = mat('#b4aaa6');
+  const up=new THREE.Vector3(0,1,0),direction=new THREE.Vector3();
   function beam(a, b, thickness, material, depth = thickness) {
-    const start = new THREE.Vector3(...a), end = new THREE.Vector3(...b);
-    const center = start.clone().lerp(end, .5);
-    const mesh = box(thickness, start.distanceTo(end), depth, material, ...center.toArray());
-    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), end.sub(start).normalize());
+    direction.set(b[0]-a[0],b[1]-a[1],b[2]-a[2]);
+    const mesh=box(thickness,direction.length(),depth,material,
+      a[0]+direction.x*.5,a[1]+direction.y*.5,a[2]+direction.z*.5);
+    direction.normalize();
+    if(mesh.orient)mesh.orient(up,direction);
+    else mesh.quaternion.setFromUnitVectors(up,direction);
     return mesh;
   }
 
@@ -68,37 +50,11 @@ export function buildChongqing({ scene, box, mat, tex, put, rnd, TICK, NOINK, GL
   const {gallery,pitchedRoof}=details;
   roof.side=THREE.DoubleSide;
 
-  // From the river: Dai Jia Xiang is on the left, Hongyadong is layered into the
-  // middle of the escarpment, and Qiansimen crosses out from its eastern side.
-  box(5400,.6,10000,river,0,-.32,0).userData.worldElevation=true;
-  box(350,11,177,stone,0,4,-87);
-  box(333,28,160,cliff[0],-2.5,12,-97);
-  box(333,.12,160,mat('#454653'),-2.5,26,-97);
-  box(71,1.6,4.75,stone,-1,1.3,4.6);
-  district.path([[-35,2.1,4.7],[33,2.1,4.7]],4.5);
-  for(let i=0;i<75;i++){
-    const x=-155+i*4.1;
-    const behindHongya = x > -33 && x < 33;
-    const front = (behindHongya ? -25 : -10) + 3.2*Math.sin(i*.2) + 3.1*Math.cos(i*.61);
-    const high = 22 + 7*rnd()+3*Math.sin(i*.33);
-    const geometry = strata(i);
-    const rock = put(new THREE.Mesh(geometry,cliff[i%cliff.length]),x,high*.4,front);
-    rock.scale.set(7+rnd()*6,high*.83,6+rnd()*5);
-    rock.rotation.set(.18*rnd(),rnd()*3,.5*(rnd()-.5));
-  }
-  box(302,1.8,11,stone,-2,1.02,9);
-  box(302,.2,7.4,road,-2,2,9.8);
-  box(302,.2,1.4,stone,-2,2.18,14.15);
-  box(302,.22,.22,line,-2,2.28,14.9);
-  district.path([[137,2.28,14.15],[140,2.28,14.15],[140,2.12,12]],1.55);
-
-  panel('洪崖洞',54,4.61,20.6,2.8,.60,{bg:'#245469',subtitle:'嘉滨路 · 沿江步道'});
-  for(let x=-143;x<146;x+=5.7){
-    box(2.1,.022,.105,line,x,2.112,9.7);
-    if(Math.abs(x-17)>.95)box(.095,.88,.095,darkWood,x,2.62,14.91);
-  }
-  for(const [a,b] of [[-150,16.25],[17.75,150]])box(b-a,.085,.09,darkWood,(a+b)/2,3.04,14.91);
-
+  // Only the handmade timberwork uses the local riverfront frame. The
+  // surveyed street, bridge, banks and their elevations stay in world space.
+  box(9800,.6,10400,river,0,-.32,0).userData.worldElevation=true;
+  box(71,1.6,4.75,stone,-1,1.47,4.6);
+  district.path([[-35,2.28,4.7],[33,2.28,4.7]],4.5);
   const hongya = [
     { x:-2,w:51,start:4,count:3,front:4.2,depth:10 },
     { x:-5,w:36,start:13.6,count:3,front:1.6,depth:12 },
@@ -147,25 +103,19 @@ export function buildChongqing({ scene, box, mat, tex, put, rnd, TICK, NOINK, GL
   details.shop();
   panel('嘉滨路',-8,4.22,13.1,2.65,.63,{bg:'#245469',fg:'#eef2e5',subtitle:'JIALINGJIANG BINJIANG LU'});
   box(.105,2.35,.105,darkWood,-8,3.26,13.04);
-  panel('洪崖洞',-9,29.22,-29.97,3.48,1.22,{bg:'#361c18',subtitle:'沧白路入口 · 11F',angle:Math.PI});
+  panel('洪崖洞',-9,29.22,-22.47,3.48,1.22,{bg:'#361c18',subtitle:'沧白路入口 · 11F',angle:Math.PI});
   for(const x of [-12.45,-5.55]) {
-    box(.44,3.8,.55,wood,x,27.96,-29.4);
-    box(.67,.25,.68,stone,x,26.28,-29.4);
+    box(.44,3.8,.55,wood,x,27.96,-21.9);
+    box(.67,.25,.68,stone,x,26.28,-21.9);
   }
-  box(7.34,.15,2.31,stone,-9,26.04,-30.12);
-  box(6.6,2.95,.29,darkWood,-9,27.59,-28.09);
+  box(7.34,.15,2.31,stone,-9,26.04,-22.62);
+  box(6.6,2.95,.29,darkWood,-9,27.59,-20.59);
   details.upperGate();
-  pitchedRoof(-9,29.83,-29.38,8.3,3.55,true);
-  panel('沧白路',-12,28.3,-35.2,2.8,.64,{bg:'#245469',fg:'#eef2e5',subtitle:'CANGBAI LU'});
-  box(.104,2.75,.102,darkWood,-12,27.4,-35.24);
+  pitchedRoof(-9,29.83,-21.88,8.3,3.55,true);
+  panel('沧白路',-12,28.3,-27.7,2.8,.64,{bg:'#245469',fg:'#eef2e5',subtitle:'CANGBAI LU'});
+  box(.104,2.75,.102,darkWood,-12,27.4,-27.74);
 
-  // Cliff walk and stair flights. Each landing alternates direction.
-  const walk = [[-72,24,-9],[-69,24,-7],[-68,24,-2.6],[-65.8,24,-1.5],[-48,24,-1.5],[-45,24,-3],
-    [-62,19,2],[-41,19,5],[-62,13,8],[-45,13,10],[-56,6,13],[-36,6,13]];
-  const upperLink = [[-74,26.06,-40],[-69,26.06,-39],[-69,26.06,-33.2],[-70.1,26.06,-30],
-    [-70.6,26.06,-22],[-72,26.06,-18],[-72,24,-9]];
-  const lowerLink = [[-36,6,13],[-30,5,12],[-28,2.12,9]];
-  const hongyaLink = [[31,2.12,6],[34,7,2],[31,13,-1],[35,18.5,-4],[32,24,-8],[36,26.06,-20]];
+  const hongyaLink = [[31,2.12,6],[34,7,2],[31,13,-1],[35,18.5,-4],[32,25.3,-8],[36,26.06,-20]];
   function stairs(route) {
     district.path(route.map(([x,y,z])=>[x,y+.24,z]),1.02);
     for(let i=1;i<route.length;i++){
@@ -194,7 +144,7 @@ export function buildChongqing({ scene, box, mat, tex, put, rnd, TICK, NOINK, GL
     }
     }
   }
-  for (const route of [walk, upperLink, lowerLink, hongyaLink]) stairs(route);
+  stairs(hongyaLink);
   // Public galleries that branch off the east-side stairs.
   const promenades = [
     {y:7.57,x0:-23,x1:34,z:5.90,accessZ:2.10},
@@ -212,72 +162,21 @@ export function buildChongqing({ scene, box, mat, tex, put, rnd, TICK, NOINK, GL
       beam([x,y-support,z-2.4],[x,y-.19,z+.58],.16,darkWood);
     }
   }
-  gallery(-58,24,-2.5,13,8,3.5,true,true);
-  gallery(-58,27.5,-4.5,10,7.5,3.2,true,true);
-  gallery(-80,26,-8,9,9,3.6,true,true);
-  panel('戴家巷',-58,26.5,-1.95,8,2.05,{bg:'#295b5d'});
-  panel('崖壁步道',-43,19.65,6.7,5.4,1.05,{bg:'#323945'});
-
-  // A projecting terrace on the west side of the cliff walk gives the camera
-  // a close layer to pass before it lifts toward Hongyadong.
-  const terrace = [
-    { x:-92, front:42, width:20, base:16, depth:11 },
-    { x:-79, front:31, width:19, base:17.8, depth:11 },
-    { x:-72, front:20, width:12, base:20, depth:10 }
-  ];
-  for (const {x,front,width,base,depth} of terrace) {
-    const z=front-depth/2;
-    const rock=put(new THREE.Mesh(strata(x),cliff[1]),x-3,base*.41,z-4,0,.26,.12);
-    rock.scale.set(width*.58,base*.56,depth*.89);
-    for(let i=0;i<6;i++){
-      const px=x+width*(i/5-.5)*.935;
-      box(.33,base-.08,.33,darkWood,px,base*.5,front-.24);
-      beam([px,base*.48,front-.24],[px,base-.05,front-4],.22,wood);
-      if(i<5)beam([px,base*.68,front-.24],[px+width*.187,base,front-.24],.19,darkWood);
-      put(new THREE.Mesh(new THREE.IcosahedronGeometry(1,1),leaf[i%3]),px,.42*base,front-1.74).scale.set(2.2,3.56,2.21);
-    }
-    gallery(x,base,front,width,depth,3.5,false);
-    pitchedRoof(x,base+3.5,z,width+2.8,depth+3.4,true);
-    box(width+1.25,.26,1.8,wood,x,base+.28,front+.6);
-    for(let offset=-width/2+1.3;offset<width/2;offset+=2.8) {
-      const px=x+offset;
-      details.lantern(px,base+3.39,front+1.17,1.34,.38);
-    }
-  }
   details.finish();
-  panel('戴家巷',-80,20.38,31.13,7.8,1.82,{bg:'#34545f',fg:'#ffd8a2'});
 
-  const treeG=new THREE.IcosahedronGeometry(1,1);
-  for(let i=0;i<92;i++){
-    const x=-151+rnd()*302;
-    const onCliff=x<-30 || x>31;
-    const z=onCliff ? -24+rnd()*38 : -25-rnd()*10;
-    const y=onCliff ? (z>5 ? 4 : 12)+rnd()*10 : 28+rnd()*6;
-    const s=.85+rnd()*2.3;
-    const rotation=rnd()*3;
-    if(z < -17 || z>1 || Math.abs(x)<32) continue;
-    box(.2,y-1.25,.2,darkWood,x,(y+3.05)/2,z);
-    put(new THREE.Mesh(treeG,leaf[i%3]),x,y+.9,z,0,rotation).scale.set(s,s*1.22,s*.9);
-  }
+  calibrateCoreObjects(scene.children.filter(o=>!before.has(o)),true);
+  before.clear();
+  for(const child of scene.children)before.add(child);
+  box.localHeights?.(true);
 
-  // Vegetation along the riverward face of the wooded bluff.
-  for(let i=0;i<133;i++){
-    const sign=i%2?-1:1;
-    const x=sign*(32.5+((i*1.382+i*i*.376)%104));
-    const y=8.4+5.1*(Math.sin(i*2.2)+1)+3.6*Math.cos(.43*x);
-    const z=-1.25+2.9*Math.sin(.31*x+1)-.22*(y-15);
-    const r=1.18+.77*Math.cos(i*1.1);
-    beam([x,.75*y-1,z-1.3],[x,y,z],.16,darkWood);
-    put(new THREE.Mesh(treeG,leaf[i%3]),x,y,z).scale.set(r*1.48,r*1.66,r*1.41);
-  }
   // Concrete pylons and cable fan. Longitudinal axis turns out across the water.
   const bx = qiansimenX;
   const bridgeDeck = 27;
   const bridgeWidth = 7.8;
-  const start = 0, end = 306;
+  const start = 12, end = 306;
   const bridgeAngle = Math.atan(-.40226658);
   const redSteel = mat('#612f49');
-  district.path([[bx(start),bridgeDeck+.25,start],[bx(286),bridgeDeck+.25,286]],bridgeWidth-.15);
+  bridgeDistrict.path([[bx(start),bridgeDeck+.25,start],[bx(286),bridgeDeck+.25,286]],bridgeWidth-.15);
   for(let z=start+2;z<end;z+=4){
     box(bridgeWidth,.5,4.24,road,bx(z),bridgeDeck,z,bridgeAngle);
     for(const side of [-1,1]){
@@ -296,8 +195,8 @@ export function buildChongqing({ scene, box, mat, tex, put, rnd, TICK, NOINK, GL
   // The approach joins the upper street above the riverfront level.
   const approach = [[39,26.10,-40],[39,26.37,-38.5],[38.5,26.52,-37.5],[37.5,26.73,-36.4],
     [36.5,26.93,-35.5],[35,27.25,-35],[35,27.25,-32],[33.5,27.25,-29.8],
-    [33.7,27.25,-26],[33,27.25,-24],[33,27.25,-10.5],[34.5,27.25,-9.5],[36,27.25,-8.9],[36,27.25,-.2],[bx(start),27.25,-.2],[bx(start),27.25,start]];
-  district.path(approach,1.7);
+    [33.7,27.25,-26],[33,27.25,-24],[33,27.25,-10.5],[34.5,27.25,-9.5],[36,27.25,-8.9],[36,27.25,-.2],[40,27.25,4.4],[42.12,27.25,9.8],[bx(start)-3.14,27.25,start]];
+  bridgeDistrict.path(approach,1.7);
   for (let i=1;i<approach.length;i++) {
     const [x,y,z]=approach[i-1], [nx,ny,nz]=approach[i];
     const run=Math.hypot(nx-x,nz-z);
@@ -322,24 +221,10 @@ export function buildChongqing({ scene, box, mat, tex, put, rnd, TICK, NOINK, GL
 
   buildDistrict({mat,box,put,tex,beam,panel,district:worldDistrict,frontages});
   buildRivers({mat,box,put,beam,panel,district:worldDistrict,tex,TICK,NOINK,GLOW,scene});
-  const afterWorld=new Set(scene.children);
-  box.localHeights?.(true);
-
-  for(let x=-132;x<135;x+=6.4){
-    box(.11,3.6,.11,darkWood,x,3.96,13.7);
-    box(.19,.13,.28,wood,x,2.17,14.93);
-    box(.22,.069,.13,amber,x,2.14,15.09);
-    box(.45,.11,.37,amber,x-.18,5.63,13.7);
-  }
-  for(const [left,right] of [[-132,16.25],[17.75,134]]){
-    const w=right-left,c=(right+left)*.5;
-    box(w,.151,.113,wood,c,2.19,14.983);
-    box(w,.041,.05,details.dim,c,2.17,15.055);
-    box(w,.034,.026,details.dim,c,3.018,14.966);
-  }
-  calibrateCoreObjects(scene.children.filter(o=>!afterWorld.has(o)));
-  afterWorld.clear();
-  box.localHeights?.(false);
+  buildJiabin({mat,box,put,beam,panel,scene,district:worldDistrict,rnd});
+  buildEscarpment({mat,box,put,beam,panel,TICK,district:worldDistrict});
   buildTransport({scene,box,put,mat,tex,beam,panel,district:worldDistrict,TICK,NOINK});
+  buildRopeway({box,beam,mat,put,tex,TICK,panel});
+  buildSquare({box,beam,mat,put,tex,TICK,panel,district:worldDistrict});
   finish();
 }

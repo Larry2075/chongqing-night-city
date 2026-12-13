@@ -1,18 +1,19 @@
-import {corridorRestoredBuildings} from '../data/hongya-chaotian-survey.js';
+
 import {corridorMaterialKey} from './corridor-frontages.js';
-import {cityBuildings} from '../data/city-buildings.js';
-import {waterfrontRestoredBuildings} from '../data/waterfront-survey.js';
+
+
 import {inside,geo} from './geography.js';
 import {waterfrontRecords} from './waterfront-model.js';
 import {waterfrontMaterials} from './waterfront-textures.js';
 import {buildWaterfront} from './waterfront.js';
 import {skyline} from './skyline.js';
 
-export const cityStats={buildings:cityBuildings.length+waterfrontRestoredBuildings.length+corridorRestoredBuildings.length};
+export const cityStats={buildings:waterfrontRecords.size};
 export function buildCity({put,mat,district,tex,scene}) {
   const fabric=skyline(put,mat);
   const {heritage,corridor}=waterfrontMaterials();
   for(const p of waterfrontRecords.values()) {
+    if(String(p.id)==='589752618')continue; // modelled separately at the mapped centre
     const hidden=inside(geo.lands.jiangbei,p.x,p.z);
     // Surveyed frontages and historical masonry keep their custom materials.
     const painted=p.corridor ? corridor[corridorMaterialKey(p.corridor)]
