@@ -1,45 +1,75 @@
 import * as THREE from 'three';
 import {levels, UNIT} from '../data/site-survey.js';
 
-// Shared curtain-wall atlas. A single row represents one storey. Groups of
-// adjacent panes share an interior, with separate blinds and mullions.
-function curtainWall(tex){
-  const atlas=tex(512,1024,(ctx,w,h)=>{
-    let seed=703;
-    const rnd=()=>((seed=Math.imul(48271,seed)>>>0)/4294967296);
-    const rect=(color,x,y,w,h)=>{ctx.fillStyle=color;ctx.fillRect(x,y,w,h);};
-    rect('#152334',0,0,w,h);
-    for(let y=0;y<h;y+=16){
-      let occupied=false,tone,remain=0;
-      const service=y%256===240,lit=.16+rnd()*.31;
-      for(let x=0;x<w;x+=16){
-        if(!remain--){
-          remain=Math.floor(rnd()*3);
-          occupied=rnd()<lit;
-          tone=['#ffcc89','#ffdea7','#ddaf76','#ffe2bf','#94c6e1','#dae9ea'][Math.floor(rnd()*6)];
-        }
-        rect(['#1a3043','#1e344a','#223e55','#234359'][Math.floor(rnd()*4)],x,y+1,15,12);
-        if(service){
-          for(let i=2;i<12;i+=3)rect('#435160',x,y+i,16,1);
-        }else if(occupied){
-          ctx.globalAlpha=.5+.5*rnd();
-          rect(tone,x+1,y+2,14,10);
-          rect('#ffefd1',x+1,y+2,14,1);
-          ctx.globalAlpha=.54;
-          rect('#282935',x+1,y+10,14,2);
-          rect('#132239',x+2+rnd()*5,y+7+rnd()*2,3+rnd()*6,3);
-          if(rnd()<.4)rect('#796152',x+1,y+2,14,2+rnd()*6);
-          ctx.globalAlpha=1;
-        }
-        rect('#101f31',x+7,y+2,1,11);
-        rect('#586574',x,y,1,15);
-        rect('#354963',x,y+14,16,1);
+// A storey and its bays stay in building coordinates. Reflected ribbons
+// follow the camera while partitions, ceiling lights and mullions stay put.
+function curtainWall(){
+  return new THREE.ShaderMaterial({
+    side:THREE.DoubleSide,
+    vertexShader:`
+      varying vec2 grid;
+      varying vec3 sight;
+      flat varying vec3 face;
+      void main(){
+        grid=uv*vec2(32.,64.);
+        sight=cameraPosition-position;
+        face=normal;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+    fragmentShader:`
+      varying vec2 grid;
+      varying vec3 sight;
+      flat varying vec3 face;
+      float rand(vec2 k){
+        vec3 p=fract(k.xyx*vec3(.1031,.1030,.0973));
+        p+=dot(p,p.yzx+33.33);
+        return fract((p.x+p.y)*p.z);
       }
-    }
-    for(let x=0;x<w;x+=16)rect('rgba(120,194,230,'+(rnd()*.09)+')',x,0,16,h);
+      float trim(float x,float w,float aa){
+        return clamp((min(x+aa,w)-max(x-aa,-w))/max(.0001,aa*2.),.0,1.);
+      }
+      void main(){
+        vec3 view=normalize(sight),n=normalize(face);
+        vec3 ray=reflect(-view,n);
+        vec2 cell=floor(grid),f=fract(grid),aa=max(vec2(.0001),.5*fwidth(grid));
+        float near=1.-smoothstep(.18,.72,max(aa.x,aa.y));
+        float suite=rand(vec2(floor(cell.x*.333),cell.y));
+        float pane=rand(cell+13.4);
+        float floorLit=rand(vec2(cell.y,66.6));
+        float den=.19+.18*floorLit;
+        float lit=step(1.-den,suite)*step(.12,pane);
+        float mezzanine=step(14.9,mod(cell.y,16.));
+        float facing=abs(dot(view,n));
+        float fres=pow(1.-clamp(facing,0.,1.),3.);
+        float stripe=rand(vec2(cell.x,.53));
+        float x=dot(ray.xz,vec2(.79,.58));
+        float reflected=rand(vec2(floor(49.*x),12.9));
+        float rim=smoothstep(.81,.98,reflected)*smoothstep(-.64,-.28,ray.y)*(1.-smoothstep(-.12,.36,ray.y));
+        vec3 sky=mix(vec3(.009,.025,.049),vec3(.033,.087,.125),.5+.47*ray.y);
+        sky*=.49+.34*stripe+.22*sin(19.*x)+.71*fres;
+        sky+=rim*mix(vec3(.14,.056,.014),vec3(.018,.094,.18),stripe);
+        float roomX=f.x-.22*dot(view.xz,vec2(n.z,-n.x))/max(.38,facing);
+        float divider=smoothstep(.39,.52,abs(roomX-.5));
+        float blind=smoothstep(.2+pane*.58,.26+pane*.58,f.y)*step(.66,pane);
+        float desk=(1.-smoothstep(.21,.30,f.y))*step(.22,roomX);
+        vec3 lamp=mix(vec3(1.,.56,.21),vec3(.49,.82,1.),step(.56,floorLit));
+        float intensity=.54+.31*f.y-.27*desk-.32*divider-.57*blind;
+        intensity+=.78*trim(f.y-.75,.044,aa.y);
+        lamp*=lit*(.23+.84*pane)*mix(.65,intensity,near);
+        lamp=mix(lamp,vec3(.69,.65,.53)*den*.39,1.-near);
+        vec3 c=sky+lamp*(1.-.55*fres);
+        float pilaster=trim(f.x-.50,.015,aa.x);
+        float horizontal=trim(f.y-.466,.36,aa.y);
+        float paneX=trim(f.x-.50,.461,aa.x);
+        c=mix(sky*.63,c,mix(.68,paneX*horizontal,near)*(1.-pilaster*.91*near));
+        c+=vec3(.048,.081,.125)*trim(f.x-.05,.017,aa.x)*near;
+        c+=vec3(.021,.037,.066)*trim(f.y-.912,.031,aa.y);
+        float vent=trim(fract(grid.y*5.)-.5,.13,aa.y*5.);
+        c=mix(c,sky*.41+vec3(.028,.062,.089)*vent,mezzanine*.91);
+        c+=vec3(.035,.088,.146)*mezzanine*trim(f.y-.31,.074,aa.y);
+        gl_FragColor=vec4(max(c,vec3(.001)),1.);
+      }`
   });
-  return new THREE.MeshStandardMaterial({map:atlas,emissiveMap:atlas,emissive:0xffffff,
-    emissiveIntensity:.94,metalness:.46,roughness:.22});
 }
 
 function skin(put,material,points,uv){
@@ -47,6 +77,7 @@ function skin(put,material,points,uv){
   g.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
   g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
   g.computeVertexNormals();
+  // Concatenate tower skins later via the static geometry batches.
   put(new THREE.Mesh(g,material),0,0,0);
 }
 
@@ -57,9 +88,9 @@ export function buildRaffles({mat,box,put,beam,district,tex}){
     [333.16,107.27,78.75,17,18],[338.57,67.63,78.75,17,19],
     [295.26,150.36,113.75,16,15.2],[322.04,139.85,113.75,16,15.2]
   ];
-  const glass=curtainWall(tex);
+  const glass=curtainWall();
   const alloy=mat('#8795a4',{metalness:.64,roughness:.3,emissive:'#49647e',emissiveIntensity:.28});
-  const ivory=mat('#fff5dc',{emissive:'#ffe1ab',emissiveIntensity:1.45});
+  const ivory=mat('#f8f1df',{emissive:'#ffe1ae',emissiveIntensity:1.28});
   const blue=mat('#8dbdda',{emissive:'#85bed9',emissiveIntensity:.78});
   const roof=mat('#283344',{metalness:.33,roughness:.33});
   const beacon=mat('#cd4a37',{emissive:'#ff3723',emissiveIntensity:1.9});

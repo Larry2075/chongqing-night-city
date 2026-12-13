@@ -1,3 +1,4 @@
+import {surveysPlugin} from './pack-surveys.mjs';
 import {terrainPlugin} from './pack-terrain.mjs';
 import { build } from 'esbuild';
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -8,7 +9,7 @@ const out=new URL('../dist/',import.meta.url);
 await rm(out,{recursive:true,force:true});
 await mkdir(out,{recursive:true});
 const result=await build({
-  absWorkingDir:root,plugins:[await terrainPlugin(out,root)],
+  absWorkingDir:root,plugins:[await terrainPlugin(out,root),await surveysPlugin(out,root)],
   entryPoints:{app:'src/app.js',style:'style.css'},
   outdir:'dist/assets',entryNames:'[name]-[hash]',chunkNames:'chunk-[hash]',
   bundle:true,splitting:true,format:'esm',platform:'browser',target:['es2022','safari16.4'],

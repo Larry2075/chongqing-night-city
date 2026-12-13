@@ -9,6 +9,10 @@ export function calibratedDistrict(world) {
   };
 }
 export function calibrateCoreObjects(objects) {
+  const high=new THREE.Matrix4().makeScale(1,CORE_SLOPE,1);
+  high.elements[13]=coreHeight(2.28)-2.28*CORE_SLOPE;
+  const low=new THREE.Matrix4().makeScale(1,coreHeight(1),1);
+  const bounds=new THREE.Box3();
   for(const object of objects) {
     if(object.userData.worldElevation)continue;
     if(object.isGroup) {
@@ -18,6 +22,18 @@ export function calibrateCoreObjects(objects) {
     }
     if(!object.isMesh)continue;
     object.updateMatrixWorld(true);
+    // Most pieces lie in just one affine height band. Keep the common
+    // geometry and transform its matrix, including pitched and skewed beams.
+    if(object.geometry.type==='BoxGeometry'){
+      if(!object.geometry.boundingBox)object.geometry.computeBoundingBox();
+      bounds.copy(object.geometry.boundingBox).applyMatrix4(object.matrixWorld);
+      if(bounds.max.y<=0)continue;
+      if(bounds.min.y>=2.28 || (bounds.min.y>=0&&bounds.max.y<=2.28)){
+        object.matrix.premultiply(bounds.min.y>=2.28?high:low);
+        object.matrixAutoUpdate=false;object.matrixWorldNeedsUpdate=true;
+        continue;
+      }
+    }
     const geometry=object.geometry.clone().applyMatrix4(object.matrixWorld);
     const p=geometry.attributes.position;
     for(let i=0;i<p.count;i++)p.setY(i,coreHeight(p.getY(i)));

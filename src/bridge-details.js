@@ -8,26 +8,81 @@ export const bridgeLandmarks={
   qiansimen:{name:'千厮门大桥',center:[-4.21,38,140.31],shot:[59000,77000],pylons:[[-4.21,140.31]]}
 };
 
-// A one-pixel core remains when the projected width of a stay is below a
-// pixel. The solid outer stay covers it naturally in close views.
-export function strandCores(put,coords,color,hidden=false){
-  const g=new THREE.BufferGeometry();
-  g.setAttribute('position',new THREE.Float32BufferAttribute(coords,3));
-  const lines=new THREE.LineSegments(g,new THREE.LineBasicMaterial({color}));
-  lines.userData.hideInIllustration=hidden;
-  put(lines,0,0,0);
+// An instanced ribbon uses the two survey anchors directly. Cover a fraction
+// of each pixel at the edge, even when the strand is thinner than a pixel.
+// Clip in view space first so an endpoint behind the camera cannot flip it.
+export function strandCores(put,coords,color,diameter,hidden=false){
+  if(!coords.length)return;
+  const g=new THREE.InstancedBufferGeometry();
+  const ends=new THREE.InstancedInterleavedBuffer(new Float32Array(coords),6);
+  g.instanceCount=ends.count;
+  g.setAttribute('startPoint',new THREE.InterleavedBufferAttribute(ends,3,0));
+  g.setAttribute('endPoint',new THREE.InterleavedBufferAttribute(ends,3,3));
+  g.setAttribute('position',new THREE.Float32BufferAttribute([-1,-1,0,1,-1,0,-1,1,0,1,1,0],3));
+  g.setIndex([0,1,2,2,1,3]);
+  g.boundingBox=new THREE.Box3().setFromArray(coords).expandByScalar(.5);
+  g.boundingSphere=g.boundingBox.getBoundingSphere(new THREE.Sphere());
+  const viewport=new THREE.Vector4();
+  const material=new THREE.ShaderMaterial({
+    transparent:true,depthWrite:true,
+    uniforms:{viewport:{value:viewport},tint:{value:new THREE.Color(color)},diameter:{value:diameter}},
+    vertexShader:`
+      attribute vec3 startPoint,endPoint;
+      uniform vec4 viewport;
+      uniform float diameter;
+      flat varying vec3 line;
+      flat varying float widthScale;
+      void main(){
+        vec3 a=(modelViewMatrix*vec4(startPoint,1.)).xyz;
+        vec3 b=(modelViewMatrix*vec4(endPoint,1.)).xyz;
+        float plane=-1.001*projectionMatrix[3][2]/(projectionMatrix[2][2]-1.);
+        if(min(a.z,b.z)>=plane){gl_Position=vec4(2.,2.,2.,1.);return;}
+        if(a.z>plane)a=mix(a,b,(plane-a.z)/(b.z-a.z));
+        if(b.z>plane)b=mix(b,a,(plane-b.z)/(a.z-b.z));
+        vec4 p=projectionMatrix*vec4(a,1.),q=projectionMatrix*vec4(b,1.);
+        vec2 delta=(q.xy/q.w-p.xy/p.w)*viewport.zw;
+        vec2 n=vec2(-delta.y,delta.x)*inversesqrt(max(.00001,dot(delta,delta)));
+        line=vec3(n,-dot(n,viewport.xy+(.5+.5*p.xy/p.w)*viewport.zw));
+        widthScale=diameter*.25*viewport.w*projectionMatrix[1][1];
+        vec4 v=position.x<0.?p:q;
+        v.xy+=n*position.y*2.*(widthScale+1.17*v.w)/viewport.zw;
+        gl_Position=v;
+      }`,
+    fragmentShader:`
+      uniform vec3 tint;
+      flat varying vec3 line;
+      flat varying float widthScale;
+      void main(){
+        float raw=widthScale*gl_FragCoord.w;
+        // Fade by distance so the lower-resolution reflection keeps
+        // the same colour as the directly visible span.
+        float radius=max(raw,.438*smoothstep(.00132,.00346,gl_FragCoord.w));
+        float x=dot(line,vec3(gl_FragCoord.xy,1.));
+        float alpha=smoothstep(-.66,.66,radius-x)-smoothstep(-.66,.66,-radius-x);
+        if(alpha<.018)discard;
+        float t=x/max(radius,.01);
+        float shine=exp(-17.*(t+.32)*(t+.32));
+        float close=smoothstep(.27,1.9,raw);
+        vec3 c=tint*(1.+.18*smoothstep(.14,.54,raw)+close*(.32-.58*t*t));
+        gl_FragColor=vec4(c+close*shine*vec3(.25,.112,.061),alpha);
+      }`
+  });
+  const mesh=new THREE.Mesh(g,material);
+  mesh.onBeforeRender=renderer=>renderer.getCurrentViewport(viewport);
+  mesh.userData.reflectStrands=true;
+  mesh.userData.hideInIllustration=hidden;
+  put(mesh,0,0,0);
 }
 
-export function qianStays({put,beam,box,bx,qianCenter,deckY,towerTop,redLight,wood}){
+export function qianStays({put,box,bx,qianCenter,deckY,towerTop,wood}){
   const coords=[];
   for(const direction of [-1,1])for(let i=0;i<16;i++){
     const z=qianCenter[1]+direction*(12+i*5.6);
     const top=[qianCenter[0],towerTop-2.3-(15-i)*.46,qianCenter[1]],foot=[bx(z),deckY+.16,z];
-    beam(top,foot,.075,redLight);
     coords.push(...top,...foot);
     box(.21,.24,.24,wood,bx(z),deckY+.15,z);
   }
-  strandCores(put,coords,'#be3d40');
+  strandCores(put,coords,'#e83854',.075);
 }
 
 export function spindleTower({put,beam,mat,center,deck,top,axis,halfWidth=4.6}){
@@ -107,4 +162,42 @@ export function bridgeEdgeDetails({box,beam,mat,point,start,end,halfWidth,step=4
       }
     }
   }
+}
+
+// Grazing lights reveal the ribs, panel seams and tide marks on the five
+// stepped pier faces. All ten sides use the same small piece of geometry.
+export function archPierFaces(put,piers){
+  const material=new THREE.ShaderMaterial({
+    vertexShader:`varying vec2 panel;
+      void main(){
+        panel=uv;
+        gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);
+      }`,
+    fragmentShader:`varying vec2 panel;
+      void main(){
+        vec2 p=panel*vec2(5.32,20.32);
+        float edge=min(p.x,5.32-p.x);
+        float y=min(p.y,20.32-p.y);
+        vec2 lines=abs(fract(p*vec2(.76,.55)+.5)-.5);
+        vec2 w=max(fwidth(p),.016);
+        float seam=1.-smoothstep(.0,.072,min(lines.x,lines.y));
+        float rim=1.-smoothstep(.0,.088+w.x*.58,abs(edge-.708));
+        float groove=1.-smoothstep(.0,.094+w.x*.43,abs(edge-1.06));
+        float grain=fract(sin(dot(floor(p*vec2(11.,8.)),vec2(12.3,48.12)))*1375.);
+        vec3 stone=vec3(.036,.043,.059)*(.88+.23*grain)*(1.-.21*seam-.42*groove);
+        float flood=exp(-.21*y-abs(edge-.71)*1.61/(.51+.14*y));
+        vec3 sodium=vec3(1.,.42,.112)*(.169*flood+.286*rim);
+        vec3 trim=vec3(.161,.032,.011)*exp(-.47*(20.32-p.y));
+        gl_FragColor=vec4(stone+sodium+trim,1.);
+      }`
+  });
+  const g=new THREE.PlaneGeometry(5.32,20.32);
+  const panels=new THREE.InstancedMesh(g,material,piers.length*2);
+  const t=new THREE.Matrix4();
+  let i=0;
+  for(const [x,z] of piers)for(const side of [-1,1]){
+    t.makeRotationY(side===1?0:Math.PI).setPosition(x,12.61,z+side*5.567);
+    panels.setMatrixAt(i++,t);
+  }
+  put(panels,0,0,0);
 }

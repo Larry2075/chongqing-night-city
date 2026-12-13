@@ -1,8 +1,9 @@
 import * as THREE from 'three';
+import {facadeVertex} from './facade-quads.js';
 
-// Four storeys per tile. All facade dimensions use the scene's 0.35 units/metre.
-// These painted materials express the documented building types, not photo scans.
-export function waterfrontMaterials(tex){
+// Window proportions, materials and trim for the historic streets and the
+// surveyed Hongya–Chaotian corridor. All families use a single shader.
+export function waterfrontMaterials(){
  const themes=[
   {wall:'#30353e',joint:'#353945',frame:'#263a47',sill:'#777b7b'},
   {wall:'#494540',joint:'#5c5c5e',frame:'#324d4b',sill:'#b0a69a'},
@@ -11,49 +12,103 @@ export function waterfrontMaterials(tex){
   {wall:'#283d49',joint:'#253943',frame:'#849398',sill:'#859b9e'},
   {wall:'#746b5d',joint:'#877d6e',frame:'#3d4d4a',sill:'#ddd2ba'}
  ];
- return themes.map((p,style)=>new THREE.MeshBasicMaterial({side:THREE.DoubleSide,map:tex(1024,1024,(c,w,h)=>{
-  c.fillStyle=p.wall;c.fillRect(0,0,w,h);
-  if(style===2||style===3){
-   for(let row=0;row<100;row++)for(let col=-1;col<40;col++){
-    const x=col*28+(row%2)*14,y=row*10.24;
-    c.fillStyle=['#9a746621','#251f2429','#dab18d16'][(row*7+col+300)%3];c.fillRect(x+1,y+1,26,8.7);
-   }
-  }else if(style===1){
-   c.strokeStyle='#d4cab018';c.lineWidth=1;
-   for(let i=0;i<w;i+=8){c.beginPath();c.moveTo(i,0);c.lineTo(i,h);c.stroke();}
-   for(let i=0;i<h;i+=12){c.beginPath();c.moveTo(0,i);c.lineTo(w,i);c.stroke();}
-  }
-  for(let row=0;row<4;row++)for(let col=0;col<4;col++){
-   const x=col*256,y=row*256,s=(row*13+col*7+style*11)%11,lit=s<4;
-   const left=style===4?8:45,ww=style===4?240:166,top=style===4?14:57,hh=style===4?219:145;
-   c.fillStyle=p.joint;c.fillRect(x, y+246,256,10);
-   c.fillStyle='#202a33';c.fillRect(x+left-6,y+top-6,ww+12,hh+13);
-   const grad=c.createLinearGradient(x,y+top,x+ww,y+top+hh);
-   grad.addColorStop(0,lit?'#e4b573':style===4?'#536d7e':'#40494d');
-   grad.addColorStop(.55,lit?'#a57648':'#27343d');grad.addColorStop(1,lit?'#746149':'#1c2931');
-   c.fillStyle=grad;c.fillRect(x+left,y+top,ww,hh);
-   if(lit){
-    c.fillStyle='#f0d29b';c.fillRect(x+left+8,y+top+5,ww-16,5);
-    c.fillStyle='#634e4677';c.fillRect(x+left+12,y+top+hh*.63,ww*.56,hh*.37);
-    c.fillStyle='#edd7b55c';c.fillRect(x+left+3,y+top+3,ww*.22,hh-6);
-    c.fillStyle='#302d2f50';c.fillRect(x+left+ww*.72,y+top+hh*.24,ww*.17,hh*.76);
-   }
-   c.strokeStyle=p.frame;c.lineWidth=5;c.strokeRect(x+left,y+top,ww,hh);
-   c.fillStyle=p.frame;c.fillRect(x+left+ww*.5-2,y+top,4,hh);
-   if(style!==4)c.fillRect(x+left,y+top+hh*.33,ww,4);
-   if(style===2||style===3){
-    for(const a of [.25,.75])c.fillRect(x+left+ww*a-1,y+top,3,hh);
-    c.fillRect(x+left,y+top+hh*.70,ww,4);
-   }
-   c.fillStyle=p.sill;c.fillRect(x+left-10,y+top+hh+4,ww+20,7);
-   c.fillStyle='#191f2750';c.fillRect(x+left-6,y+top+hh+11,ww+12,7);
-   if(style===5){c.fillStyle=p.sill;c.fillRect(x+left-12,y+top-17,ww+24,9);}
-   if(style!==4&&s===7){
-    c.fillStyle='#aaa99d';c.fillRect(x+185,y+210,43,25);c.fillStyle='#454f54';
-    for(let k=0;k<5;k++)c.fillRect(x+190,y+214+k*4,30,2);
-   }
-   // Rain streaks stay anchored to masonry, not to the screen.
-   if(style!==4){c.fillStyle='#2d30361b';for(let k=0;k<4;k++)c.fillRect(x+12+k*69,y+208,3,35);}
-  }
- })}));
+ const specs={
+  haiyun:['#30383d','#182b3c',.23,.82],jiliang:['#393a36','#172c36',.09,.72],
+  tianjiao:['#373438','#20323b',.17,.68],slab:['#333535','#152b32',.28,.56],
+  office:['#343a3a','#192d38',.04,.86],market:['#3c3932','#1b2c37',.06,.54],
+  tower:['#363638','#182c35',.21,.76],housing:['#3e3a35','#1b2a30',.25,.53]
+ };
+ const styles=themes.map(({wall,frame,sill},i)=>({
+   wall,glass:i===4?'#243d55':'#20303d',frame,sill,
+   aperture:i===4?[.469,.428]:[.324,.283]
+ }));
+ for(const [name,[wall,glass,inset,h]] of Object.entries(specs)){
+   const metal=name==='haiyun'||name==='office';
+   styles.push({wall,glass,frame:metal?'#637078':'#414d52',sill:metal?'#81898b':'#72787a',aperture:[.5-inset,h*.5]});
+ }
+ const colors=key=>({value:styles.map(s=>new THREE.Color(s[key]))});
+ const material=new THREE.ShaderMaterial({
+   side:THREE.DoubleSide,
+   defines:{STYLES:styles.length},
+   uniforms:{masonry:colors('wall'),glass:colors('glass'),frame:colors('frame'),sill:colors('sill'),
+     size:{value:styles.map(s=>new THREE.Vector2(...s.aperture))}},
+   vertexShader:facadeVertex,
+   fragmentShader:`
+     uniform vec3 masonry[STYLES],glass[STYLES],frame[STYLES],sill[STYLES];
+     uniform vec2 size[STYLES];
+     varying vec2 bay;
+     varying vec3 viewDir;
+     flat varying vec4 info;
+     flat varying vec3 face;
+     float rand2(vec2 p){
+       vec3 v=fract(p.xyx*vec3(.1031,.1030,.0973));
+       v+=dot(v,v.yzx+33.33);return fract((v.x+v.y)*v.z);
+     }
+     float strip(float v,float size,float fw){
+       float r=fw*.5;
+       return clamp((min(v+r,size)-max(v-r,-size))/fw,0.,1.);
+     }
+     void main(){
+       int style=int(info.y);
+       vec2 pane=size[style];
+       vec2 f=fract(bay)-.5,fw=max(fwidth(bay),.001);
+       float scale=max(fw.x,fw.y);
+       float near=1.-smoothstep(.12,.82,scale);
+       float fade=smoothstep(.58,1.73,scale);
+       float side=dot(face,vec3(.74,0.,.56));
+       vec2 unit=floor(bay)+vec2(info.x,13.*floor(12.*side));
+       float room=rand2(unit),shade=rand2(unit+7.32);
+       bool brick=style==2||style==3;
+       bool glassWall=style==4||style==6||style==10;
+       bool balcony=style==8||style==9;
+       vec3 view=normalize(viewDir);
+       float angle=1.-abs(dot(view,face));
+       vec3 light=vec3(.32,.38,.49)*(.92+.31*side);
+       vec3 wall=masonry[style]*light;
+       if(brick&&near>.0){
+         vec2 courses=bay*vec2(9.,23.);
+         courses.x+=.5*mod(floor(courses.y),2.);
+         vec2 grout=abs(fract(courses)-.5);
+         float variation=rand2(floor(courses));
+         float gap=max(smoothstep(.429,.49,grout.x),smoothstep(.38,.49,grout.y));
+         wall*=1.+(.54*(variation-.5)+.22*gap)*(1.-smoothstep(.017,.087,scale));
+       }
+       float lip=strip(f.y+.46,.012,fw.y);
+       float jamb=strip(f.x+.464,.015,fw.x);
+       wall+=light*sill[style]*(glassWall?.55*jamb+.61*lip:.19*lip)*near;
+       vec2 opening=vec2(strip(f.x,pane.x,fw.x),strip(f.y,pane.y,fw.y));
+       float coverage=mix(opening.x*opening.y,4.*pane.x*pane.y,1.-near);
+       float post=strip(f.x,.009,fw.x);
+       float bar=strip(f.y-.34*pane.y,.008,fw.y);
+       if(brick)post=max(post,strip(abs(f.x)-pane.x*.5,.0054,fw.x));
+       float divided=max(post,glassWall?0.:bar);
+       float roomLight=step(style<6?.764:.791,room);
+       float bright=.094+.50*shade*shade;
+       if(glassWall)bright*=1.23;
+       float curtain=step(.44,shade)*step(f.x,pane.x*(.7*room-1.4));
+       float parallax=dot(view,vec3(-face.z,0.,face.x))*.068;
+       float furniture=step(f.y,-pane.y*.49)*step(abs(f.x-parallax-.08),.18);
+       float inset=strip(f.y-.76*pane.y,.019,fw.y);
+       vec3 reflected=vec3(.020,.037,.056)*(.18+.71*angle*angle+.35*max(.0,view.y));
+       reflected*=.46+.37*sin(9.*side+view.x*24.)+.23*shade;
+       vec3 sky=glass[style]*light+reflected;
+       vec3 warmth=mix(vec3(1.,.525,.24),vec3(1.,.813,.59),.8*shade);
+       vec3 lamp=warmth*bright*(.75+.52*f.y+.61*inset)*(1.-.59*furniture-.48*curtain);
+       vec3 windowColor=mix(sky,lamp,roomLight);
+       windowColor=mix(windowColor,frame[style]*light,near*divided);
+       windowColor=mix(windowColor,vec3(.056,.039,.027),fade);
+       vec3 c=mix(wall,windowColor,coverage);
+       float sillLight=strip(f.y+pane.y+.022,.015,fw.y)*opening.x;
+       c+=sill[style]*light*sillLight*.68*near;
+       if(balcony){
+         float rail=strip(f.y+pane.y-.087,.008,fw.y);
+         float rod=strip(fract(bay.x*6.)-.5,.052,fw.x*6.)*step(f.y,-pane.y+.087);
+         c=mix(c,vec3(.048,.052,.058),max(rail,rod)*near);
+       }
+       gl_FragColor=vec4(c,1.);
+     }`
+ });
+ const record=style=>({material,style});
+ return {heritage:themes.map((_,i)=>record(i)),
+   corridor:Object.fromEntries(Object.keys(specs).map((key,i)=>[key,record(themes.length+i)]))};
 }

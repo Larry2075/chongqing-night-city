@@ -1,3 +1,4 @@
+import {obstacles} from './obstacles.js';
 import { coreHeight, EYE_HEIGHT } from '../data/site-survey.js';
 import { coreGround } from './geography.js';
 import { buildingSurvey } from '../data/building-survey.js';
@@ -10,10 +11,11 @@ import {waterfrontHeightOverrides} from '../data/waterfront-survey.js';
 export const districtBounds = { west:-620, east:1070, inland:-490, bank:1410 };
 
 export function createDistrict() {
-  const surfaces = [];
-  const obstacles = [];
+  const {polygon,intersects,compact}=obstacles();
+  const walkways=new Map();
+  const tile=v=>Math.floor(v/12);
+  const address=(x,z)=>x+z*4096;
   const land = [];
-  const approaches = [];
   const transfers=[];
 
   function contains(ring, x, z) {
@@ -23,10 +25,6 @@ export function createDistrict() {
       if ((az>z) !== (bz>z) && x < (bx-ax)*(z-az)/(bz-az)+ax) inside = !inside;
     }
     return inside;
-  }
-  function polygon(rings, base, top) {
-    const xs=rings[0].map(p=>p[0]), zs=rings[0].map(p=>p[1]);
-    obstacles.push({ rings, base, top, west:Math.min(...xs), east:Math.max(...xs), in:Math.min(...zs), out:Math.max(...zs) });
   }
   function block(x,z,w,d,base,top) {
     polygon([[[x-w/2,z-d/2],[x+w/2,z-d/2],[x+w/2,z+d/2],[x-w/2,z+d/2]]],base,top);
@@ -43,14 +41,22 @@ export function createDistrict() {
         const distance=(px-x-dx*t)**2+(pz-z-dz*t)**2;
         return distance<=radius**2 ? { height:THREE.MathUtils.lerp(y,by,t), distance } : null;
       };
-      (aboveGround ? approaches : surfaces).push(levelAt);
+      for(let u=tile(Math.min(x,bx)-radius);u<=tile(Math.max(x,bx)+radius);u++){
+        for(let v=tile(Math.min(z,bz)-radius);v<=tile(Math.max(z,bz)+radius);v++){
+          const k=address(u,v);
+          let group=walkways.get(k);
+          if(!group)walkways.set(k,group=[[],[]]);
+          group[aboveGround?1:0].push(levelAt);
+        }
+      }
     }
   }
   function floors(x,z) {
-    const ramps=approaches.map(at=>at(x,z)).filter(Boolean);
+    const group=walkways.get(address(tile(x),tile(z)));
+    const ramps=group?group[1].map(at=>at(x,z)).filter(Boolean):[];
     const hides=height=>ramps.some(ramp=>ramp.height>height+.035 && ramp.height<height+2.6);
     // Prefer the nearest connected path at bends; preserve separate elevator decks.
-    const samples=[...surfaces.map(at=>at(x,z)).filter(Boolean),...ramps];
+    const samples=group?[...group[0].map(at=>at(x,z)).filter(Boolean),...ramps]:[];
     const levels=samples.filter(a=>!samples.some(b=>b.distance+1e-7<a.distance && Math.abs(b.height-a.height)<.65 && Math.abs(b.height-a.height)>.025)).map(a=>a.height);
     const addGround=height=>{
       if(levels.some(level=>level>=height-.08 && level<=height+.32)) return;
@@ -66,15 +72,9 @@ export function createDistrict() {
     if (flying && land.some(([ring,h])=>typeof h==='function' && contains(ring,x,z) && y<h(x,z)+.18)) return true;
     if (flying && (y<.38 || floors(x,z).some(h => y<h+.16 && y>=h-1.3) ||
       (z<-17 && z>=-177 && x>=-169 && x<=164 && y<coreHeight(26.13)))) return true;
-    for (const obstacle of obstacles) {
-      if (y < obstacle.base || y > obstacle.top || x+r < obstacle.west || x-r > obstacle.east || z+r < obstacle.in || z-r > obstacle.out) continue;
-      for (const [dx,dz] of [[0,0],[r,0],[-r,0],[0,r],[0,-r]]) {
-        if (contains(obstacle.rings[0],x+dx,z+dz) && !obstacle.rings.slice(1).some(ring=>contains(ring,x+dx,z+dz))) return true;
-      }
-    }
-    return false;
+    return intersects(x,y,z,r);
   }
-  return { polygon, block, path, floors, blocked, transfers, transfer:t=>transfers.push(t), terrain:(ring,height)=>land.push([ring,height]) };
+  return { compact, polygon, block, path, floors, blocked, transfers, transfer:t=>transfers.push(t), terrain:(ring,height)=>land.push([ring,height]) };
 }
 
 export function buildDistrict({ mat, box, put, tex, beam, panel, district, frontages }) {

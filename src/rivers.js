@@ -1,10 +1,12 @@
+import {gridPosition} from './grid-position.js';
+import {retainingWall} from './lamplight.js';
 import {terrainTiles} from './terrain-tiles.js';
 import {corridorBuildingProfiles} from '../data/hongya-chaotian-survey.js';
 import { levels,UNIT,coreHeight } from '../data/site-survey.js';
 import { buildingSurvey } from '../data/building-survey.js';
 import { buildLifts } from './lifts.js';
 import * as THREE from 'three';
-import {spindleTower,bridgeEdgeDetails,bridgeLandmarks,strandCores} from './bridge-details.js';
+import {spindleTower,bridgeEdgeDetails,bridgeLandmarks,strandCores,archPierFaces} from './bridge-details.js';
 import {buildRaffles} from './raffles.js';
 import {buildTheatre} from './theatre.js';
 import { buildCity } from './city.js';
@@ -16,8 +18,8 @@ const {peninsula,jiangbei,nanan}=geo.lands;
 
 export const riverLocations = {
   confluence:{x:308,y:levels.plazaLower,z:203.6,yaw:-.22,pitch:.315,mode:'walk',fov:67},
-  arch:{x:-89,y:archDeck(-89),z:bridgeZ(-89)-7.4,yaw:1.65,pitch:.055,mode:'walk'},
-  theatre:{x:161,y:levels.bankRoad,z:283.5,yaw:1.38,pitch:.10,mode:'walk'},
+  arch:{x:-89,y:archDeck(-89),z:bridgeZ(-89)-7.4,yaw:-1.736,pitch:.19,mode:'walk',fov:54},
+  theatre:{x:119,y:levels.bankRoad,z:256,yaw:2.53,pitch:.14,mode:'walk',fov:50},
   archLift:{x:-124,y:levels.bankRoad,z:bridgeZ(-124)-7.4,yaw:.25,pitch:0,mode:'walk'},
   plazaUpper:{x:321,y:levels.square,z:183,yaw:Math.PI,pitch:-.14,mode:'walk'},
   quay:{x:277,y:levels.riverwalk,z:184.2,yaw:.97,pitch:.035,mode:'walk'}
@@ -39,7 +41,6 @@ export function buildRivers({mat,box,put,beam,panel,district,tex,TICK=[],NOINK=[
   const litRed=mat('#de5754',{emissive:'#e53532',emissiveIntensity:.86});
   const paintedRed=mat('#b03b40',{emissive:'#a92227',emissiveIntensity:.50,roughness:.36,metalness:.38});
   const ruby=mat('#fa6749',{emissive:'#ff3621',emissiveIntensity:1.19,roughness:.23});
-  const stays=mat('#d4b9aa',{emissive:'#df6648',emissiveIntensity:.33,metalness:.45});
   const silver=mat('#a6a5ae');
   const tile=mat('#383b44');
   const amber=mat('#b77f53',{emissive:'#b36f3b',emissiveIntensity:.38});
@@ -52,7 +53,7 @@ export function buildRivers({mat,box,put,beam,panel,district,tex,TICK=[],NOINK=[
   }
   const shores=[[peninsula,terrainHeight],[jiangbei,terrainHeight],[nanan,terrainHeight]];
   const terrainMaterial=new THREE.ShaderMaterial({side:THREE.DoubleSide,
-    vertexShader:`varying vec3 p;varying vec3 n;void main(){p=position;n=normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    vertexShader:`varying vec3 p;varying vec3 n;void main(){p=(modelMatrix*vec4(position,1.)).xyz;n=normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
     fragmentShader:`varying vec3 p;varying vec3 n;float hash(vec2 q){return fract(sin(dot(q,vec2(127.1,311.7)))*43758.5453);}
       void main(){vec3 normal=normalize(n);float slope=1.-smoothstep(.55,.92,abs(normal.y));
       vec2 q=vec2(abs(normal.x)>abs(normal.z)?p.z:p.x,p.y)/vec2(.65,.28);q.x+=mod(floor(q.y),2.)*.5;
@@ -61,9 +62,27 @@ export function buildRivers({mat,box,put,beam,panel,district,tex,TICK=[],NOINK=[
       joint=max(joint,1.-smoothstep(.035-aa.y,.035+aa.y,min(cell.y,1.-cell.y)));
       // Charcoal and blue-grey ground keep the warm night lighting prominent.
       vec3 stone=mix(vec3(.030,.034,.041),vec3(.049,.051,.057),hash(floor(q)));stone*=1.-joint*.28;
-      vec3 ground=vec3(.011,.014,.020)*(1.+.12*hash(floor(p.xz*2.)));
+      vec2 block=mat2(.92,.392,-.392,.92)*p.xz;
+      vec2 gardenGrid=block*vec2(.118,.095);
+      vec2 cell0=floor(gardenGrid),u=smoothstep(0.,1.,fract(gardenGrid));
+      float plot=mix(mix(hash(cell0),hash(cell0+vec2(1.,0.)),u.x),
+                     mix(hash(cell0+vec2(0.,1.)),hash(cell0+1.),u.x),u.y);
+      float tile=hash(floor(block*vec2(4.5,2.27)));
+      float fine=1.-smoothstep(.04,.52,length(fwidth(block)));
+      float silt=mix(.5,tile,fine);
+      float garden=.76*smoothstep(.52,.84,plot);
+      vec3 ground=mix(vec3(.022,.024,.031),vec3(.010,.025,.022),garden);
+      ground*=.73+.39*plot+.17*silt;
+      vec2 path=abs(fract(block*vec2(.124,.087))-.5);
+      ground+=vec3(.006,.005,.003)*smoothstep(.435,.49,max(path.x,path.y))*fine;
       float shade=.72+.28*max(0.,dot(normal,normalize(vec3(-.5,1.,.5))));
-      gl_FragColor=vec4(mix(ground,stone,slope)*shade,1.);}`});
+      vec3 color=mix(ground,stone,slope)*shade;
+      float quay=(1.-smoothstep(58.,94.,abs(p.x)))*smoothstep(13.5,15.,p.z)*(1.-smoothstep(28.,46.,p.z));
+      float wash=exp(-abs(p.z-14.83)*.49)*exp(-abs(p.y-4.35)*.74);
+      float fixtures=.09+.91*pow(max(.0,cos((p.x+132.)*.981748)),6.);
+      color+=vec3(.34,.112,.016)*quay*wash*fixtures;
+      color+=vec3(.017,.008,.004)*quay*exp(-abs(p.y-1.25)*1.4);
+      gl_FragColor=vec4(color,1.);}`});
   for(const [name,ring] of Object.entries(geo.lands)) {
     for(const {vertices,indices} of geo.tiles?.[name]??terrainTiles(geo.triangles[name],terrainHeight)){
       const g=new THREE.BufferGeometry();
@@ -71,17 +90,21 @@ export function buildRivers({mat,box,put,beam,panel,district,tex,TICK=[],NOINK=[
       g.setIndex(new THREE.BufferAttribute(indices,1));g.computeVertexNormals();
       const normals=Int8Array.from(g.attributes.normal.array,n=>Math.round(n*127));
       g.setAttribute('normal',new THREE.BufferAttribute(normals,3,true));
-      put(new THREE.Mesh(g,terrainMaterial),0,0,0).userData.noMerge=true;
+      const {center,scale}=gridPosition(g,vertices,256);
+      const landMesh=put(new THREE.Mesh(g,terrainMaterial),...center);
+      landMesh.scale.setScalar(scale);
+      landMesh.userData.noMerge=true;
+      // The lit shore skirt, cliffs and buildings occlude inland ground from
+      // the mirror camera. Keep the shoreline tiles for steep viewing angles.
+      g.computeBoundingBox();
+      const box=g.boundingBox.clone();
+      box.min.multiplyScalar(scale).add(landMesh.position);
+      box.max.multiplyScalar(scale).add(landMesh.position);
+      box.expandByScalar(26);
+      landMesh.userData.groundTile=!ring.some(([x,z])=>x>=box.min.x&&x<=box.max.x&&z>=box.min.z&&z<=box.max.z);
     }
 
-    const sides=[];
-    for(let i=0;i<ring.length;i++) {
-      const [x,z]=ring[i],[nx,nz]=ring[(i+1)%ring.length];
-      const y=terrainHeight(x,z),ny=terrainHeight(nx,nz);
-      sides.push(x,-.8,z,nx,-.8,nz,nx,ny,nz,x,-.8,z,nx,ny,nz,x,y,z);
-    }
-    const side=new THREE.BufferGeometry();side.setAttribute('position',new THREE.Float32BufferAttribute(sides,3));side.computeVertexNormals();
-    embankment.side=THREE.DoubleSide;put(new THREE.Mesh(side,embankment),0,0,0);
+    retainingWall(put,ring,terrainHeight);
     district.terrain(ring,terrainHeight);
   }
 
@@ -143,12 +166,11 @@ export function buildRivers({mat,box,put,beam,panel,district,tex,TICK=[],NOINK=[
         const d=10+k*4.5,px=center[0]+eastAxis.x*d*dir;
         if(px<x+2||px>nx-2)continue;
         const mast=[center[0],top-2.2-(15-k)*.45,center[1]],foot=[px,y+.14,eastBridgeZ(px)];
-        beam(mast,foot,.084,litRed);
         cables.push(...mast,...foot);
         box(.39,.28,.28,paintedRed,px,y+.14,eastBridgeZ(px),angle);
       }
     });
-    strandCores(put,cables,'#c5483c');
+    strandCores(put,cables,'#d3483c',.084);
     // Open lower truss leaves the rail deck and passing trains visible.
     for(let px=x;px<nx;px+=4.5){
       const q=Math.min(px+4.5,nx);
@@ -197,7 +219,6 @@ export function buildRivers({mat,box,put,beam,panel,district,tex,TICK=[],NOINK=[
       if(archAt(x)>archY+2.5){
         for(const dx of [-.22,.22]){
           const lower=[x+dx,archY,z],upper=[x+dx,archAt(x)-1.95,z];
-          beam(lower,upper,.093,stays);
           hangers.push(...lower,...upper);
         }
         box(.77,.83,.54,litRed,x,archY+.36,z);
@@ -212,14 +233,15 @@ export function buildRivers({mat,box,put,beam,panel,district,tex,TICK=[],NOINK=[
       }
     }
   }
-  strandCores(put,hangers,'#b5836f',true);
+  strandCores(put,hangers,'#b5836f',.093,true);
   for(let x=-35;x<150;x+=12){
     const next=x+12;
     for(const side of [-1,1])beam([x,archAt(x)-.55,spanZ(x)+side*archDepth*.5],[next,archAt(next)-.55,spanZ(next)-side*archDepth*.5],.18,paintedRed);
   }
   bridgeEdgeDetails({box,beam,mat,point:x=>[x,archDeck(x),spanZ(x)],start:-128,end:277,halfWidth:5.95});
-  for(const x of [-111,-48,157,235,271]){
-    const z=spanZ(x);
+  const piers=[-111,-48,157,235,271].map(x=>[x,spanZ(x)]);
+  archPierFaces(put,piers);
+  for(const [x,z] of piers){
     box(5.8,26,10,embankment,x,10,z);
     box(10.7,1.6,14.5,slate,x,23.4,z);
     box(10.8,.22,14.6,litRed,x,23.85,z);
@@ -227,7 +249,8 @@ export function buildRivers({mat,box,put,beam,panel,district,tex,TICK=[],NOINK=[
     box(8.6,.22,14,amber,x,2.4,z);
     for(const side of [-1,1]){
       box(5.28,20.4,.73,slate,x,12.61,z+side*5.19);
-      for(const dx of [-1.95,1.95])box(.095,19,.12,amber,x+dx,12.7,z+side*5.59);
+      for(const dx of [-1.95,1.95])box(.17,.11,.16,warm,x+dx,2.62,z+side*5.76);
+      for(const h of [3.06,21.71,22.25])box(5.46,.12,.28,embankment,x,h,z+side*5.51);
     }
   }
   for(let x=-123;x<271;x+=5.5){

@@ -15,13 +15,18 @@ export function buildHongya({scene,mat,tex,district,rnd}) {
     let materials=batches.get(geometry);
     if(!materials)batches.set(geometry,materials=new Map());
     let batch=materials.get(material);
-    if(!batch)materials.set(material,batch=[]);
+    if(!batch)materials.set(material,batch={data:new Float32Array(17*16),count:0});
+    if(batch.count*17===batch.data.length){
+      const next=new Float32Array(batch.data.length*2);
+      next.set(batch.data);batch.data=next;
+    }
     transform.position.set(x,y-2.28,z);
     transform.scale.set(w,h,d);
     if(typeof rotation==='number')transform.rotation.set(0,rotation,0);
     else transform.quaternion.copy(rotation);
     transform.updateMatrix();
-    batch.push([transform.matrix.clone(),tint]);
+    transform.matrix.toArray(batch.data,batch.count*17);
+    batch.data[batch.count++*17+16]=tint;
   }
   const block=(w,h,d,m,...args)=>instance(cube,m,w,h,d,...args);
   function beam(a,b,size,m,depth=size,tint=1) {
@@ -158,8 +163,8 @@ export function buildHongya({scene,mat,tex,district,rnd}) {
   const plaster=mat('#d7bda1',{map:stucco,emissive:'#b07c41',emissiveMap:stucco,emissiveIntensity:.14});
   const stone=mat('#92867c',{map:grain,roughness:.79,emissive:'#68544b',emissiveIntensity:.24});
   const brass=mat('#cc8645',{metalness:.48,roughness:.3,emissive:'#ff8b32',emissiveIntensity:.34});
-  const light=mat('#f1a257',{emissive:'#ffac42',emissiveIntensity:1.87});
-  const dim=mat('#c4732c',{emissive:'#ff9329',emissiveIntensity:.83});
+  const light=mat('#f0a44d',{emissive:'#ffaf43',emissiveIntensity:2.12});
+  const dim=mat('#bd7738',{emissive:'#ff9e36',emissiveIntensity:.91});
   const slate=mat('#403e41',{roughness:.32,emissive:'#38383f',emissiveIntensity:.30});
   // Fine fluting and offset glazed tile joints, repeated in the slope UVs.
   const tileMap=texture(128,128,(c,w,h)=>{
@@ -183,6 +188,9 @@ export function buildHongya({scene,mat,tex,district,rnd}) {
     for(let y=0;y<h;y+=6)c.fillRect(0,y,w,1);
     c.fillStyle='#ffa433';for(const y of [10,14,111,116])c.fillRect(0,y,w,2);
   }),1.44);
+  silk.name='silk';
+  silk.userData.noReflection=dark.userData.noReflection=true;
+  const tassel=mat('#bf3016',{emissive:'#ff4719',emissiveIntensity:.35});
   const shade=new THREE.LatheGeometry([[-1,.38],[-.89,.68],[-.58,.9],[0,1],[.58,.9],[.89,.68],[1,.38]]
     .map(([y,r])=>new THREE.Vector2(r,y)),16);
   function lantern(x,top,z,s=1,drop=.21) {
@@ -193,9 +201,11 @@ export function buildHongya({scene,mat,tex,district,rnd}) {
       instance(post,brass,.228*s,.055*s,.228*s,x,y+side*.295*s,z);
       instance(post,dark,.162*s,.039*s,.162*s,x,y+side*.338*s,z);
     }
-    instance(post,dim,.048*s,.176*s,.048*s,x,y-.438*s,z);
+    instance(post,dim,.058*s,.094*s,.058*s,x,y-.398*s,z);
+    block(.038*s,.182*s,.038*s,tassel,x,y-.522*s,z);
+    block(.013*s,.139*s,.012*s,brass,x-.030*s,y-.507*s,z);
   }
-  const surface={positions:[],uv:[],indices:[]};
+  const surface={positions:[],uv:[],indices:[]},eaves=[];
   // A swept hip roof: the pitch steepens near the ridge; the last few
   // courses lift sharply at the corners. The fascia follows the same curve.
   function pitchedRoof(x,y,z,w,d,main=false){
@@ -224,7 +234,8 @@ export function buildHongya({scene,mat,tex,district,rnd}) {
       const below=([x,y,z],offset)=>[x,y-offset,z];
       beam(a,b,.155,slate,.145);
       beam(below(a,.16),below(b,.16),.15,oak,.125);
-      beam(below(a,.085),below(b,.085),.083,bright?light:dim,.18);
+      beam(below(a,.085),below(b,.085),bright?.112:.083,bright?light:dim,.18);
+      if(bright)eaves.push(a[0],a[1]-2.365,a[2]+.101,b[0],b[1]-2.365,b[2]+.101);
     };
     const n=2*Math.ceil(Math.min(22,w*.82));
     for(const side of [-1,1]){
@@ -237,6 +248,11 @@ export function buildHongya({scene,mat,tex,district,rnd}) {
       },10,6,d*.8,(half-ridge)*.75);
       for(let i=0;i<n;i++){
         const u=i*2/n-1;
+        if(side===1&&i%2===0){
+          const a=point(u,0,side);
+          block(.112,.145,.40,oak,a[0],a[1]-.223,a[2]-.107);
+          block(.088,.083,.043,brass,a[0],a[1]-.223,a[2]+.105);
+        }
         fascia(point(u,0,side),point(u+2/n,0,side),side===1||z<-25);
       }
       for(let i=0;i<10;i++){
@@ -262,6 +278,7 @@ export function buildHongya({scene,mat,tex,district,rnd}) {
     const n=Math.ceil(width/1.8),bay=width/n;
     block(width,.096,.1,dark,x,base+.92,z);
     block(width,.074,.075,oak,x,base+.22,z);
+    block(width,.027,.041,lit?brass:oak,x,base+.76,z+.038);
     block(width,.027,.034,lit?dim:brass,x,base+.95,z+.049);
     for(let i=0;i<=n;i++){
       const px=x-width/2+i*bay;
@@ -269,6 +286,8 @@ export function buildHongya({scene,mat,tex,district,rnd}) {
       block(.112,.046,.112,brass,px,base+1.04,z);
       if(i===n)continue;
       const mid=px+bay*.5;
+      block(.085,.085,.072,brass,mid,base+.57,z+.018);
+      for(const s of [-1,1])beam([mid,base+.57,z],[mid+s*.173,base+.74,z],.028,oak);
       for(const s of [-1,1]){
         block(.045,.64,.044,oak,mid+s*bay*.33,base+.55,z);
         beam([mid,base+.26,z],[mid+s*bay*.31,base+.86,z],.044,oak);
@@ -344,7 +363,7 @@ export function buildHongya({scene,mat,tex,district,rnd}) {
       [...text].forEach((glyph,i)=>{
         const px=vertical?w/2:w*(i+.5)/n,py=vertical?h*(i+.5)/n:h*.54;
         c.lineWidth=9;c.strokeStyle='#531208';c.strokeText(glyph,px,py);
-        c.fillStyle=hero?'#ff2813':'#ff6722';c.fillText(glyph,px,py);
+        c.fillStyle=hero?'#ff3616':'#ff7126';c.fillText(glyph,px,py);
       });
     });
     instance(plane,basic(map,hero?2.03:1.48,{alphaTest:.35}),width,height,1,x,y,z);
@@ -455,13 +474,18 @@ export function buildHongya({scene,mat,tex,district,rnd}) {
     const roof=new THREE.Mesh(geometry,tile);
     roof.castShadow=roof.receiveShadow=true;
     group.add(roof);
+    const trim=new THREE.BufferGeometry();
+    trim.setAttribute('position',new THREE.Float32BufferAttribute(eaves,3));
+    group.add(new THREE.LineSegments(trim,new THREE.LineBasicMaterial({color:new THREE.Color(1.53,.54,.095)})));
     const color=new THREE.Color();
     for(const [shape,materials] of batches)for(const [m,items] of materials){
-      const mesh=new THREE.InstancedMesh(shape,m,items.length);
-      items.forEach(([matrix,tint],i)=>{
-        mesh.setMatrixAt(i,matrix);
+      const mesh=new THREE.InstancedMesh(shape,m,items.count);
+      for(let i=0;i<items.count;i++){
+        const offset=i*17,tint=items.data[offset+16];
+        for(let k=0;k<16;k++)mesh.instanceMatrix.array[i*16+k]=items.data[offset+k];
         if(tint!==1)mesh.setColorAt(i,color.setScalar(tint));
-      });
+      }
+      items.data=null;
       mesh.castShadow=mesh.receiveShadow=!m.isMeshBasicMaterial;
       group.add(mesh);
     }

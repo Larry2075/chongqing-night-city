@@ -1,8 +1,8 @@
 import * as T from 'three';
 
 // Long axis +X points to the bow. Y=0 cuts the hull below the boot stripe.
-// All four boats share a mesh, including the rails, awning and running lights.
-const fleet = [[376,319,-.34,1],[243,378,-.48,.80],[439,94,.05,1.1],[52,127,1.50,.65]];
+// All five boats share a mesh, including the rails, awning and running lights.
+const fleet = [[376,319,-.34,1],[243,378,-.48,.80],[439,94,.05,1.1],[52,127,1.50,.65],[-18,50,-.09,.63]];
 
 function cruiserHull(){
   const xyz=[],rgb=[],uv=[],surface=[],idx=[];
@@ -185,6 +185,7 @@ function cruiserMaterial(){
 export function buildCruisers(put,TICK){
   const boats=put(new T.InstancedMesh(cruiserHull(),cruiserMaterial(),fleet.length),0,0,0);
   boats.name='两江游船';
+  const wake=boats.userData.waterline=fleet.map(()=>new T.Vector4());
   boats.userData.noMerge=true;
   boats.instanceMatrix.setUsage(T.DynamicDrawUsage);
   const transform=new T.Object3D();
@@ -194,7 +195,13 @@ export function buildCruisers(put,TICK){
       const [x,z,yaw,size]=fleet[i],phase=i*2.14;
       const drift=.37*Math.sin(t+phase);
       transform.position.set(x+drift*Math.cos(yaw),.056*Math.sin(3*t+phase),z-drift*Math.sin(yaw));
+      if(i===4){
+        transform.position.x+=2.45*Math.sin(t);
+        transform.position.z+=.36*Math.cos(t);
+      }
       transform.rotation.set(.012*Math.sin(2*t+phase),yaw+.004*Math.sin(t+phase),.006*Math.sin(3*t+phase+.51),'YXZ');
+      const turn=transform.rotation.y;
+      wake[i].set(transform.position.x,transform.position.z,Math.cos(turn)/size,Math.sin(turn)/size);
       transform.scale.setScalar(size);
       transform.updateMatrix();boats.setMatrixAt(i,transform.matrix);
     }

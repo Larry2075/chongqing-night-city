@@ -39,11 +39,16 @@ export function buildFrontages({box,mat,put,panel,tex}) {
   const warm=mat('#d8a375',{map:room,emissive:'#ffe6bc',emissiveMap:room,emissiveIntensity:.84});
   const red=mat('#af3639'), cream=mat('#f4d6c9'), pink=mat('#d97a92');
   const pot=mat('#824441'), leaf=mat('#3a6150'), neon=mat('#f8bd7a',{emissive:'#ff9349',emissiveIntensity:1});
-  const body = new THREE.SphereGeometry(1,11,7);
+  const body = new THREE.SphereGeometry(1,14,9);
+  const ear = new THREE.ConeGeometry(1,2,8);
+  const fur=mat('#f8ead3'),ginger=mat('#bf6745'),tabby=mat('#635247');
+  const catchlight=mat('#fff3e4',{emissive:'#ffe9c4',emissiveIntensity:.58});
   const sprite = (b,x,y,z,sx,sy,sz,m) => {
     const [px,pz]=b.point(x,z);
     const scaleY=b.yScale||1;
-    put(new THREE.Mesh(body,m),px,b.base+y*scaleY,pz).scale.set(sx,sy*scaleY,sz);
+    const item=put(new THREE.Mesh(body,m),px,b.base+y*scaleY,pz,0,b.yaw);
+    item.scale.set(sx,sy*scaleY,sz);
+    return item;
   };
 
   function face(a,b,base,orientation=1) {
@@ -53,7 +58,7 @@ export function buildFrontages({box,mat,put,panel,tex}) {
     const x=(a[0]+b[0])/2,z=(a[1]+b[1])/2;
     const point=(across,out)=>[x+ux*across+nx*out,z+uz*across+nz*out];
     return {
-      base,width,point,
+      base,width,point,yaw,
       block(w,h,d,m,across,y,out,tilt=0){
         const [px,pz]=point(across,out);
         const item=box(w,h,d,m,px,base+y,pz,yaw);
@@ -110,17 +115,28 @@ export function buildFrontages({box,mat,put,panel,tex}) {
   }
 
   function cats(b) {
-    for(const [x,y,scale] of [[-.31,1.58,.39],[.07,2.05,.50],[.33,1.29,.29],[-.06,1.02,.22]]) {
+    for(const [x,y,size,coat] of [[-.31,1.52,.38,tabby],[.07,1.81,.45,ginger],[.33,1.29,.32,cream],[-.06,1.02,.24,ginger]]) {
       const at=x*b.width;
-      sprite(b,at,y,.13,scale,scale*.69,.13,cream);
+      const spot=(a,h,out,sx,sy,depth,m)=>sprite(b,at+a*size,y+h*size,out,sx*size,sy*size,depth,m);
+      spot(0,0,.117,.87,.85,.138,fur);
       for(const side of [-1,1]){
-        sprite(b,at+side*.57*scale,y+scale*.58,.14,.30*scale,.40*scale,.11,cream);
-        sprite(b,at+side*.58*scale,y+scale*.63,.235,.12*scale,.18*scale,.028,pink);
-        sprite(b,at+side*.34*scale,y+.04,.274,.078*scale,.084*scale,.028,black);
-        sprite(b,at+side*.15*scale,y-.17*scale,.274,.10*scale,.065*scale,.022,pink);
+        const [px,pz]=b.point(at+side*.53*size,.124);
+        put(new THREE.Mesh(ear,coat),px,b.base+(y+.73*size)*b.yScale,pz,0,b.yaw,-side*.16)
+          .scale.set(.34*size,.53*size*b.yScale,.10);
+        spot(side*.53,.70,.203,.14,.22,.024,pink);
+        spot(side*.427,.40,.193,.33,.32,.038,coat);
+        spot(side*.33,.084,.249,.093,.124,.022,black);
+        spot(side*.30,.125,.270,.024,.035,.005,catchlight);
+        spot(side*.45,-.20,.242,.14,.064,.009,pink);
+        spot(side*.115,-.219,.253,.153,.167,.023,cream);
+        for(let i=0;i<3;i++)b.block(size*.48,.011,.012,tabby,at+side*.718*size,y-(.15+i*.116)*size,.247)
+          .rotateZ(side*(i-1)*.18);
+        spot(side*.53,-.814,.161,.22,.219,.088,fur);
+        for(let i=-1;i<=1;i++)spot((side*.53+i*.097),-.874,.239,.041,.066,.009,cream);
       }
+      spot(0,-.124,.278,.098,.083,.012,tabby);
     }
-    b.sign('戴家巷 · 猫猫墙',Math.min(2.5,b.width*.65),.32,.05,2.72,.16,{bg:'#372936',fg:'#f5d7cb'});
+    b.sign('戴家巷 · 猫猫墙',Math.min(1.80,b.width*.65),.38,.05,2.88,.362,{bg:'#372936',fg:'#f5d7cb'});
   }
 
   function storefront(b,style,title,subtitle='') {
@@ -142,7 +158,10 @@ export function buildFrontages({box,mat,put,panel,tex}) {
     }
     for(const x of [-width/2+.08,width/2-.08]) b.block(.14,2.6,.15,material,x,1.34,.145);
     const signBg=style==='hotpot'?'#981c29':wood?'#513020':'#203d3a';
-    if (title) b.sign(title,Math.min(width*.95,4.4),.61,0,2.43,.185,{bg:signBg,fg:'#fff0bc',subtitle});
+    if(title){
+      b.block(width*.99,.68,.135,timber,0,2.43,.147);
+      b.sign(title,Math.min(width*.89,style==='hongya'?4.4:2.68),.63,0,2.43,.224,{bg:signBg,fg:'#fff0bc',subtitle});
+    }
     if (style==='hongya') {
       b.block(width+.32,.11,.69,timber,0,2.89,.36);
       for(const side of [-1,1]){

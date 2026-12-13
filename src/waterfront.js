@@ -1,3 +1,5 @@
+import {signMaterial} from './signs.js';
+import {streetInstances} from './street-instances.js';
 import {inHongyaChaotian,makeCorridorFrontages} from './corridor-frontages.js';
 import {corridorStreets} from '../data/hongya-chaotian-survey.js';
 import * as THREE from 'three';
@@ -12,7 +14,16 @@ export const frontageStats={buildings:0,faces:0,shops:0,windows:0,roofs:0,signs:
 export const frontageViews=[];
 const detailMeshes=[];
 export function updateWaterfrontView(camera,illustration=0){
- for(const {mesh,center,radius,hidden,range} of detailMeshes)mesh.visible=!(illustration>.001&&hidden)&&camera.position.distanceTo(center)<radius+range;
+ const focal=Math.abs(camera.projectionMatrix.elements[5]);
+ for(const {mesh,center,radius,hidden,range,counts} of detailMeshes){
+   const near=Math.max(0,camera.position.distanceTo(center)-radius);
+   mesh.visible=!(illustration>.001&&hidden)&&near<range;
+   if(counts&&mesh.visible){
+     const distance=near/focal;
+     mesh.geometry.instanceCount=counts[distance<28?2:distance<65?1:0];
+     mesh.visible=mesh.geometry.instanceCount>0;
+   }
+ }
 }
 export function buildWaterfront({put,mat,tex,scene,district}){
  Object.keys(frontageStats).forEach(k=>frontageStats[k]=0);frontageViews.length=0;detailMeshes.length=0;
@@ -25,15 +36,11 @@ export function buildWaterfront({put,mat,tex,scene,district}){
   red:mat('#8c4138'),green:mat('#395c50'),tile:mat('#515861'),metal:mat('#728184'),leaf:mat('#3e6252')
  };
  const archGeometry=new THREE.TorusGeometry(.5,.026,5,14,Math.PI);
- const unitBox=new THREE.BoxGeometry(1,1,1),dummy=new THREE.Object3D(),batches=new Map(),quads=new Map();
+ const dummy=new THREE.Object3D(),batches=new Map(),quads=new Map();
  const materialKeys=new Map(Object.entries(palette).map(([k,v])=>[v,k]));
  const sector=(x,z)=>`${Math.floor(x/150)}:${Math.floor(z/150)}`;
  const hidden=(x,z)=>inside(geo.lands.jiangbei,x,z);
- function cube(w,h,d,m,x,y,z,yaw=0,rx=0){
-  if(Math.min(w,h,d)<=0)return;
-  const key=sector(x,z)+':'+materialKeys.get(m),group=batches.get(key)||{m,matrices:[],hidden:hidden(x,z)};batches.set(key,group);
-  dummy.position.set(x,y,z);dummy.rotation.set(rx,yaw,0);dummy.scale.set(w,h,d);dummy.updateMatrix();group.matrices.push(dummy.matrix.clone());
- }
+ const {cube,flush}=streetInstances(palette);
  function arch(f,w,h,t,y){
   const [x,z]=f.point(t,.15),key=sector(x,z)+':arch',g=batches.get(key)||{m:palette.plaster,geometry:archGeometry,matrices:[],hidden:hidden(x,z)};batches.set(key,g);
   dummy.position.set(x,y,z);dummy.rotation.set(0,f.yaw,0);dummy.scale.set(w,h,1);dummy.updateMatrix();g.matrices.push(dummy.matrix.clone());
@@ -42,16 +49,27 @@ export function buildWaterfront({put,mat,tex,scene,district}){
   const key=sector(x,z)+':'+(materialKeys.get(m)||m.uuid),g=quads.get(key)||{m,p:[],uv:[],hidden:hidden(x,z)};quads.set(key,g);
   for(const i of [0,1,2,0,2,3]){g.p.push(...points[i]);g.uv.push(...uv[i]);}
  }
- const signRows=[],signMap=new Map(),signMat=new THREE.MeshBasicMaterial({side:THREE.DoubleSide});
- materialKeys.set(signMat,'signs');
+ const signRows=[],signMap=new Map();
  const signStyles=[['#343e40','#eee1be'],['#5b4639','#ffe1a2'],['#a05535','#ffeac1'],['#295751','#f3e6c8'],['#29506a','#f0eee0'],['#ede0be','#4c554e'],['#742c2b','#ffd2a0'],['#182b39','#e6dcc2'],['#d8d3c2','#b92e24']];
+ const signMat=signMaterial(signStyles);
+ materialKeys.set(signMat,'signs');
+ const logo=new THREE.MeshBasicMaterial({side:THREE.DoubleSide,map:tex(512,128,c=>{
+   c.fillStyle='#d8d3c2';c.fillRect(0,0,512,128);
+   c.fillStyle='#b92e24';c.beginPath();c.ellipse(67,60,42,32,0,0,Math.PI*2);c.fill();
+   c.textAlign='center';c.textBaseline='middle';
+   c.fillStyle='#ffdc69';c.font='bold 48px "PingFang SC",sans-serif';c.fillText('李',67,62,72);
+   c.fillStyle='#b92e24';c.font='900 82px "PingFang SC",sans-serif';c.fillText('板凳面',306,66,340);
+ })});
  function sign(face,title,w,h,along,y,out=.13,style=0,small=''){
-  const key=title+'|'+style+'|'+small;let id=signMap.get(key);
-  if(id===undefined){id=signRows.length;signMap.set(key,id);signRows.push({title,style,small});}
-  const c=id%4,r=Math.floor(id/4),u0=(c*512+2)/2048,u1=((c+1)*512-2)/2048;
+  const key=title+'|'+small;let id=signMap.get(key);
+  if(style===8)id=0;
+  else if(id===undefined){id=signRows.length;signMap.set(key,id);signRows.push({title,small});}
+  const c=id%4,r=Math.floor(id/4),u0=style+(c*512+2)/2048,u1=style+((c+1)*512-2)/2048;
   // UV v is completed once the atlas height is known.
   const points=[[-w/2,-h/2],[w/2,-h/2],[w/2,h/2],[-w/2,h/2]].map(([dx,dy])=>{const [x,z]=face.point(along+dx,out);return [x,y+dy,z];});
-  quad(points,[[u0,-(r+1)],[u1,-(r+1)],[u1,-r],[u0,-r]],signMat,face.x,face.z);frontageStats.signs++;
+  if(style===8)quad(points,[[0,0],[1,0],[1,1],[0,1]],logo,face.x,face.z);
+  else quad(points,[[u0,-(r+1)],[u1,-(r+1)],[u1,-r],[u0,-r]],signMat,face.x,face.z);
+  frontageStats.signs++;
  }
  function face(a,b){
   const width=Math.hypot(b[0]-a[0],b[1]-a[1]),x=(a[0]+b[0])/2,z=(a[1]+b[1])/2;
@@ -174,7 +192,10 @@ export function buildWaterfront({put,mat,tex,scene,district}){
    const known=p.known.find(v=>v.kind!=='street');
    if(p.name&&(!/^\d+[幢栋]$/.test(p.name)))sign(f,p.name.replace(/ [A-Za-z].*$/,''),Math.min(length*.75,5.2),.42,0,Math.max(p.base+1.68,ground+1.77),.16,p.style===4?4:1);
    else if(known)sign(f,known.name,Math.min(length*.72,4),.38,0,ground+1.7,.15,1);
-   if(length>3)sign(f,streetLabel,Math.min(2.3,length*.48),.29,-length*.25,ground+1.59,.18,4);
+   if(length>3&&streetLabel!==p.name&&streetLabel!==known?.name){
+    const h=p.name||known?1.26:1.59;
+    sign(f,streetLabel,Math.min(2.2,length*.44),.25,-length*.25,ground+h,.18,4);
+   }
    const [vx,vz]=f.point(Math.min(1.7,f.width*.22),3.5),vy=terrainHeight(vx,vz);
    if(inside(geo.lands[p.region.key==='jiangbei'?'jiangbei':['daijia','jiabin','huguang','changbin','chaotian'].includes(p.region.key)?'peninsula':'nanan'],vx,vz)){
     frontageViews.push({id:p.id,name:p.name||streetLabel,region:p.region.key,zone:p.zone,walkDistance:closestWaterfront(vx,vz).distance,gradeDifference:Math.abs(vy-ground),width:f.width,faceX:f.x,faceZ:f.z,x:vx,y:vy,z:vz,yaw:Math.atan2(vx-f.x,vz-f.z),pitch:.06,mode:'walk',fov:67});
@@ -276,28 +297,29 @@ export function buildWaterfront({put,mat,tex,scene,district}){
    for(const shift of [-.055,0,.055])cube(.016,.012,.32,palette.gold,x+nx*shift,y+.026,z+nz*shift,Math.atan2(dx,dz));
   }
  }
- const atlasRows=Math.max(1,Math.ceil(signRows.length/4)),atlasH=2**Math.ceil(Math.log2(atlasRows*128));
+ const atlasRows=Math.max(1,Math.ceil(signRows.length/4)),atlasH=atlasRows*128;
  signMat.map=tex(2048,atlasH,(c,w,h)=>{
-  c.fillStyle='#30383b';c.fillRect(0,0,w,h);
-  signRows.forEach(({title,style,small},i)=>{
-   const x=i%4*512,y=Math.floor(i/4)*128,[bg,fg]=signStyles[style%signStyles.length];
+  c.fillStyle='#000';c.fillRect(0,0,w,h);
+  signRows.forEach(({title,small},i)=>{
+   const x=i%4*512,y=Math.floor(i/4)*128,bg='#000',fg='#fff';
    c.fillStyle=bg;c.fillRect(x,y,512,128);c.strokeStyle=fg+'88';c.lineWidth=2;c.strokeRect(x+9,y+9,494,110);
-   c.fillStyle=fg;c.textAlign='center';c.textBaseline='middle';c.font='600 61px "PingFang SC","Microsoft YaHei",sans-serif';if(style!==8)c.fillText(title,x+256,y+(small?49:65),470);
-   if(style===8){
-    c.fillStyle='#b92e24';c.beginPath();c.ellipse(x+67,y+60,42,32,0,0,Math.PI*2);c.fill();
-    c.fillStyle='#ffdc69';c.font='bold 48px \"PingFang SC\",sans-serif';c.fillText('李',x+67,y+62,72);
-    c.fillStyle='#b92e24';c.font='900 82px \"PingFang SC\",sans-serif';c.fillText('板凳面',x+306,y+66,340);
-   }
+   c.fillStyle=fg;c.textAlign='center';c.textBaseline='middle';c.font='600 61px "PingFang SC","Microsoft YaHei",sans-serif';c.fillText(title,x+256,y+(small?49:65),470);
    if(small){c.font='22px "PingFang SC",sans-serif';c.fillText(small,x+256,y+99,465);}
   });
- });signMat.needsUpdate=true;
+ },[1,1],'mask');
  for(const g of quads.values()){
   if(g.m===signMat)for(let i=1;i<g.uv.length;i+=2)g.uv[i]=1+g.uv[i]*128/atlasH;
   const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(g.p,3));geometry.setAttribute('uv',new THREE.Float32BufferAttribute(g.uv,2));geometry.computeVertexNormals();
   const mesh=put(new THREE.Mesh(geometry,g.m),0,0,0);mesh.userData.noMerge=true;mesh.userData.hideInIllustration=g.hidden;geometry.computeBoundingSphere();detailMeshes.push({mesh,center:geometry.boundingSphere.center.clone(),radius:geometry.boundingSphere.radius,hidden:g.hidden,range:g.m===paving?300:140});
  }
+ flush(put,(mesh,center,radius,counts)=>{
+   const hide=hidden(center.x,center.z);
+   mesh.userData.hideInIllustration=hide;
+   detailMeshes.push({mesh,center,radius,hidden:hide,range:175,counts});
+   frontageStats.instances+=counts[2];
+ });
  for(const g of batches.values()){
-  const mesh=new THREE.InstancedMesh(g.geometry||unitBox,g.m,g.matrices.length);g.matrices.forEach((m,i)=>mesh.setMatrixAt(i,m));mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();
+  const mesh=new THREE.InstancedMesh(g.geometry,g.m,g.matrices.length);g.matrices.forEach((m,i)=>mesh.setMatrixAt(i,m));mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();
   mesh.userData.noMerge=true;mesh.userData.hideInIllustration=g.hidden;put(mesh,0,0,0);detailMeshes.push({mesh,center:mesh.boundingSphere.center.clone(),radius:mesh.boundingSphere.radius,hidden:g.hidden,range:145});frontageStats.instances+=g.matrices.length;
  }
 }

@@ -1,3 +1,10 @@
+import {fixtures} from './fixtures.js';
+import {transportRoutes} from './transport.js';
+import {transportNetwork} from '../data/transport-network.js';
+import {staticStorage} from './static-storage.js';
+import {geo} from './geography.js';
+import {waterfrontRecords,coreWaterfrontRecords} from './waterfront-model.js';
+import {cityBuildings} from '../data/city-buildings.js';
 import {coreHeight} from '../data/site-survey.js';
 // Camera and illustration renderer adapted from Simcraft's scramble_night.html (MIT).
 // Copyright (c) 2026 Simran Sachdeva. See LICENSE.simcraft.
@@ -16,7 +23,7 @@ const PW = Math.round(THREE.MathUtils.clamp(requestedWidth, 480, new URLSearchPa
 const PH = Math.round(PW * 9 / 16);
 const ASPECT = 16 / 9;
 const LOOP = 12000;
-const R = new THREE.WebGLRenderer({ canvas, antialias:false, powerPreference:'high-performance' });
+const R = new THREE.WebGLRenderer({ canvas, antialias:false, depth:false, stencil:false, powerPreference:'high-performance' });
 R.setPixelRatio(1);
 R.setSize(PW, PH, false);
 R.outputColorSpace = THREE.SRGBColorSpace;
@@ -34,36 +41,65 @@ function mat(color,options={}){
   return cache.get(key);
 }
 const rnd = (() => { let s = 11; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
-function tex(w,h,paint,rep=[1,1]){
+function tex(w,h,paint,rep=[1,1],kind){
   const canvas=document.createElement('canvas');
-  const scale = w*h >= 1024*512 ? (mobileView ? .375 : .5)
+  const mask=kind==='mask';
+  const scale = mask ? (mobileView?.50:.6875) : w===1024&&h===1024 ? (mobileView?.25:.3125) : w*h >= 1024*512 ? (mobileView ? .375 : .5)
     : mobileView && w*h >= 512*128 ? .75 : 1;
   canvas.width=Math.round(w*scale);canvas.height=Math.round(h*scale);
-  const ctx=canvas.getContext('2d');ctx.scale(canvas.width/w,canvas.height/h);paint(ctx,w,h);
-  const t=new THREE.CanvasTexture(canvas);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=mobileView?2:4;
+  const ctx=canvas.getContext('2d',{willReadFrequently:mask});ctx.scale(canvas.width/w,canvas.height/h);paint(ctx,w,h);
+  let t;
+  if(mask){
+    const {width,height}=canvas,ink=new Uint8Array(width*height);
+    // Strip readback bounds the scratch area on small mobile devices.
+    for(let y=0;y<height;y+=96){
+      const rgba=ctx.getImageData(0,y,width,Math.min(96,height-y)).data;
+      for(let i=0;i<rgba.length;i+=4)ink[y*width+(i>>2)]=rgba[i];
+    }
+    canvas.width=canvas.height=0;
+    t=new THREE.DataTexture(ink,width,height,THREE.RedFormat);
+    t.flipY=true;t.generateMipmaps=true;
+    t.magFilter=THREE.LinearFilter;t.minFilter=THREE.LinearMipmapLinearFilter;t.needsUpdate=true;
+  }else{
+    t=new THREE.CanvasTexture(canvas);t.colorSpace=THREE.SRGBColorSpace;
+  }
+  t.anisotropy=mobileView?2:4;
   t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(...rep);return t;
 }
 const G = scene;
 const put = (m, x, y, z, rx = 0, ry = 0, rz = 0) => { m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.castShadow = m.receiveShadow = true; G.add(m); return m; };
 // Share the cube even during construction, before instancing the static scene.
 const cube = new THREE.BoxGeometry();
-function box(w,h,d,m,x,y,z,ry=0){
+function regularBox(w,h,d,m,x,y,z,ry=0){
   const mesh=put(new THREE.Mesh(cube,m),x,y,z,0,ry);
   mesh.scale.set(w,h,d);
   return mesh;
 }
 
+const kit=fixtures(regularBox);
 export const district = createDistrict();
-buildChongqing({scene,box,mat,tex,put,rnd,TICK,NOINK,GLOW,LOOP,district});
+buildChongqing({scene,box:kit.box,mat,tex,put,rnd,TICK,NOINK,GLOW,LOOP,district});
 const ambient=new THREE.HemisphereLight(0xb4d0fa,0xe6a588,1.08);
 const moon=new THREE.DirectionalLight(0x9bc8fa,.89);moon.position.set(-150,230,80);
 const bounce=new THREE.DirectionalLight(0xffb065,.37);bounce.position.set(67,21,-150);
 scene.add(ambient,moon,bounce);
-const draw=nightRenderer(R,scene,PW,PH,mobileView,batchCity(scene));
+// The model is complete. The collision index and render meshes own their
+// remaining data. Survey scratch tables need not stay live during a tour.
+district.compact();
+delete geo.tiles;delete geo.triangles;
+for(const route of transportRoutes){
+  if(route.activeTraffic)route.path.compact();
+  route.points=null;
+}
+transportRoutes.length=0;transportNetwork.roads.length=0;
+waterfrontRecords.clear();coreWaterfrontRecords.length=0;cityBuildings.length=0;
+const batches=batchCity(scene,mobileView,kit);
+staticStorage(scene,batches.lightMap);
+const draw=nightRenderer(R,scene,PW,PH,mobileView,batches);
 NOINK.length=GLOW.length=0;cache.clear();
 
 const SHOTS = {
-  flat:    {x:-1,y:23,zf:0,W:114,fov:39,H:0,shift:-.06,yaw:-16,el:4.5},
+  flat:    {x:2,y:20,zf:0,W:151,fov:44,H:-.04,shift:-.065,yaw:-20,el:4.5},
   approach:{x:-13,y:25,zf:0,W:136,fov:52,H:-.13,shift:.135,yaw:-38,el:1.6},
   eaves:   {x:-17,y:19.6,zf:0,W:149,fov:83,H:-.28,shift:.31,yaw:-52,el:0},
   clear:   {x:-13,y:21,zf:0,W:144,fov:94,H:-.2,shift:.22,yaw:-46,el:2},
@@ -133,6 +169,10 @@ function renderView(view,sceneTime,trafficTime=sceneTime,cinematic=false) {
 export const duration = LOOP;
 canvas.addEventListener('webglcontextlost', event => {
   event.preventDefault();
-  document.querySelector('#status').textContent = '图形连接已中断，刷新页面可重新加载。';
+  document.querySelector('#status').textContent = '图形连接已中断，正在等待恢复。也可刷新重试。';
   document.querySelector('#status').hidden = false;
 });
+
+// Static vertex and paint sources are deliberately discarded. A restored
+// context must reconstruct the scene rather than reuse incomplete GPU objects.
+canvas.addEventListener('webglcontextrestored',()=>location.reload(),{once:true});

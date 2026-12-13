@@ -1,4 +1,6 @@
+import {streetSigns} from './signs.js';
 import * as THREE from 'three';
+import {mergeVertices} from 'three/addons/utils/BufferGeometryUtils.js';
 import {riverCliff} from './escarpment.js';
 import {spindleTower,bridgeEdgeDetails,bridgeLandmarks,qianStays} from './bridge-details.js';
 import { buildDistrict } from './district.js';
@@ -14,12 +16,16 @@ import { calibratedDistrict, calibrateCoreObjects } from './elevation-model.js';
 export function buildChongqing({ scene, box, mat, tex, put, rnd, TICK, NOINK, GLOW, LOOP, district:worldDistrict }) {
   const district=calibratedDistrict(worldDistrict);
   const before=new Set(scene.children);
+  box.localHeights?.(true);
   const wood = mat('#713837');
   const darkWood = mat('#342a3d');
   const stone = mat('#49475b');
   const cliff = ['#2f3433','#323536','#2b3538','#353535'].map(color=>riverCliff(mat(color,{roughness:.95})));
   const strata=(seed)=>{
-    const rock=new THREE.DodecahedronGeometry(1,3),v=rock.attributes.position;
+    const shell=new THREE.DodecahedronGeometry(1,3);
+    shell.deleteAttribute('normal');shell.deleteAttribute('uv');
+    const rock=mergeVertices(shell,.00001),v=rock.attributes.position;
+    rock.setAttribute('uv',new THREE.BufferAttribute(new Float32Array(v.count*2),2));
     for(let i=0;i<v.count;i++){
       const x=v.getX(i),y=v.getY(i),z=v.getZ(i);
       const cut=.09*Math.cos(4.2*x+3.3*y+1.72*seed)*Math.sin(z*6.3-seed+3.22*y);
@@ -55,29 +61,7 @@ export function buildChongqing({ scene, box, mat, tex, put, rnd, TICK, NOINK, GL
     return mesh;
   }
 
-  function panel(text, x, y, z, width, height, { bg='#682b3b', fg='#ffdf9b', vertical=false, angle=0, subtitle='' } = {}) {
-    const texture = tex(vertical ? 128 : 512, vertical ? 384 : 128, (ctx,w,h) => {
-      ctx.fillStyle=bg; ctx.fillRect(0,0,w,h);
-      ctx.strokeStyle=fg; ctx.lineWidth=3; ctx.strokeRect(8,8,w-16,h-16);
-      ctx.strokeStyle=fg+'70'; ctx.lineWidth=1; ctx.strokeRect(14,14,w-28,h-28);
-      ctx.fillStyle=fg; ctx.textAlign='center'; ctx.textBaseline='middle';
-      if (vertical) {
-        ctx.font='bold 64px "PingFang SC","Microsoft YaHei",sans-serif';
-        [...text].forEach((glyph,i) => ctx.fillText(glyph,w/2,h*(i+.5)/text.length, w-35));
-      } else {
-        ctx.font='bold 68px "PingFang SC","Microsoft YaHei",sans-serif';
-        ctx.fillText(text,w/2,subtitle ? h*.40 : h/2,w-55);
-        if(subtitle){
-          ctx.font='600 25px "PingFang SC","Microsoft YaHei",sans-serif';
-          ctx.fillText(subtitle,w/2,h*.77,w-58);
-        }
-      }
-    });
-    const mesh = put(new THREE.Mesh(new THREE.PlaneGeometry(width,height),
-      new THREE.MeshBasicMaterial({ map:texture, side:THREE.DoubleSide })),x,y,z,0,angle);
-    mesh.castShadow = false;
-    return mesh;
-  }
+  const {panel,finish}=streetSigns(put,tex);
   const frontages=buildFrontages({box,mat,put,panel,tex});
 
   const details=buildHongya({scene,mat,tex,district,rnd});
@@ -325,6 +309,7 @@ export function buildChongqing({ scene, box, mat, tex, put, rnd, TICK, NOINK, GL
   }
   const coreObjects=scene.children.filter(o=>!before.has(o));
   calibrateCoreObjects(coreObjects);
+  box.localHeights?.(false);
   before.clear();
   coreObjects.length=0;
   // Single mapped pylon; create in survey world heights after core calibration.
@@ -332,42 +317,29 @@ export function buildChongqing({ scene, box, mat, tex, put, rnd, TICK, NOINK, GL
   const qianAxis=new THREE.Vector2(-.40226658,1).normalize();
   const deckY=coreHeight(27.25),towerTop=56;
   spindleTower({put,beam,mat,center:qianCenter,deck:deckY,top:towerTop,axis:qianAxis.toArray(),halfWidth:4.8});
-  qianStays({put,beam,box,bx,qianCenter,deckY,towerTop,redLight,wood});
+  qianStays({put,box,bx,qianCenter,deckY,towerTop,wood});
   bridgeEdgeDetails({box,beam,mat,point:z=>[bx(z),deckY,z],start:0,end:285,halfWidth:3.8});
 
   buildDistrict({mat,box,put,tex,beam,panel,district:worldDistrict,frontages});
   buildRivers({mat,box,put,beam,panel,district:worldDistrict,tex,TICK,NOINK,GLOW,scene});
   const afterWorld=new Set(scene.children);
+  box.localHeights?.(true);
 
   for(let x=-132;x<135;x+=6.4){
     box(.11,3.6,.11,darkWood,x,3.96,13.7);
+    box(.19,.13,.28,wood,x,2.17,14.93);
+    box(.22,.069,.13,amber,x,2.14,15.09);
     box(.45,.11,.37,amber,x-.18,5.63,13.7);
   }
-  function movingGroup(x,y,z){
-    const group=new THREE.Group();
-    group.position.set(x,y,z); group.userData.noMerge=true; scene.add(group);
-    return group;
+  for(const [left,right] of [[-132,16.25],[17.75,134]]){
+    const w=right-left,c=(right+left)*.5;
+    box(w,.151,.113,wood,c,2.19,14.983);
+    box(w,.041,.05,details.dim,c,2.17,15.055);
+    box(w,.034,.026,details.dim,c,3.018,14.966);
   }
-  function attach(group,w,h,d,m,x,y,z){
-    const mesh=box(w,h,d,m,x,y,z);
-    group.add(mesh);
-    return mesh;
-  }
-  const boat=movingGroup(-13,.25,34);boat.userData.worldElevation=true;
-  attach(boat,7.8,.48,2.3,darkWood,0,.48,0);
-  attach(boat,6.8,.85,1.9,wood,0,1,0);
-  attach(boat,6.2,.28,2.05,roof,0,1.58,0);
-  for(let i=0;i<8;i++) attach(boat,.42,.45,.07,amber,i*.68-2.3,1.1,1);
-  attach(boat,6.1,.1,.07,gold,0,1.5,1.05);
-  attach(boat,7.4,.10,2.4,gold,0,.76,0);
-  TICK.push(ms=>{
-    const t=ms/LOOP;
-    boat.position.x=-18+9*Math.sin(t*Math.PI*2);
-    boat.position.z=49+3*Math.cos(t*Math.PI*2);
-    boat.position.y=.12+.08*Math.sin(t*Math.PI*4);
-  });
-
   calibrateCoreObjects(scene.children.filter(o=>!afterWorld.has(o)));
   afterWorld.clear();
+  box.localHeights?.(false);
   buildTransport({scene,box,put,mat,tex,beam,panel,district:worldDistrict,TICK,NOINK});
+  finish();
 }

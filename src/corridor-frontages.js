@@ -14,29 +14,6 @@ export function corridorMaterialKey(s){
  if(s.levels>=25)return 'tower';
  return 'housing';
 }
-export function corridorMaterials(tex){
- const specs={
-  haiyun:['#30383d','#182b3c',.23,.82],jiliang:['#393a36','#172c36',.09,.72],
-  tianjiao:['#373438','#20323b',.17,.68],slab:['#333535','#152b32',.28,.56],
-  office:['#343a3a','#192d38',.04,.86],market:['#3c3932','#1b2c37',.06,.54],
-  tower:['#363638','#182c35',.21,.76],housing:['#3e3a35','#1b2a30',.25,.53]
- };
- return Object.fromEntries(Object.entries(specs).map(([key,[wall,glass,inset,wh]])=>[key,new THREE.MeshBasicMaterial({side:THREE.DoubleSide,map:tex(1024,1024,(c)=>{
-  c.fillStyle=wall;c.fillRect(0,0,1024,1024);
-  for(let r=0;r<4;r++)for(let col=0;col<4;col++){
-   const x=col*256,y=r*256,wx=x+inset*256,w=256*(1-inset*2),h=wh*256,wy=y+(256-h)*.5;
-   if(key==='housing'){c.strokeStyle='#c5b89b13';c.lineWidth=1;for(let a=0;a<256;a+=12){c.beginPath();c.moveTo(x+a,y);c.lineTo(x+a,y+256);c.stroke();}}
-   c.fillStyle=glass;c.fillRect(wx,wy,w,h);
-   if((r*7+col*11)%9<2){c.fillStyle='#b39367';c.fillRect(wx+5,wy+5,w-10,h-10);c.fillStyle='#635346';c.fillRect(wx+w*.58,wy+4,w*.35,h-8);}
-   c.fillStyle='#637077';c.fillRect(wx+w*.5,wy,3,h);c.fillRect(wx-4,wy+h,w+8,4);
-   if(['haiyun','office'].includes(key)){c.fillStyle='#777e7e';c.fillRect(x+7,y,6,256);c.fillRect(x,y+252,256,4);}
-   else if(['slab','tianjiao'].includes(key)){c.fillStyle='#7a7b742c';c.fillRect(x+18,y+214,220,23);c.fillStyle='#101c26';c.fillRect(wx,wy+h-24,w,4);for(let k=0;k<5;k++)c.fillRect(wx+k*w/4,wy+h-23,3,24);}
-   else {c.fillStyle='#171f2855';c.fillRect(x,y+248,256,8);}
-   if(key==='market'||key==='jiliang'){c.fillStyle='#63645b';c.fillRect(x,y+226,256,14);}
-  }
- })})]));
-}
-
 export function makeCorridorFrontages({palette:M,sign,quad,frontageStats,frontageViews,district,closestWaterfront}){
  corridorFacadeAudit.length=0;
  function grille(f,t,y,w,h,depth=.15){
@@ -167,6 +144,7 @@ export function makeCorridorFrontages({palette:M,sign,quad,frontageStats,frontag
    for(let col=0;col<n;col++){
     const t=(col+.5)*cw-width/2,w=cw*(key==='office'?.92:key==='haiyun'?.73:.61),h=fh*(key==='housing'?.52:.68);
     if(terrainHeight(...f.point(t,.12))>y-h/2)continue;
+    if(main&&Math.abs(t)<2.15&&y-h*.5<Math.max(floor,ground)+2.08)continue;
     const balcony=(key==='slab'&&col%2===0)||(key==='tianjiao'&&col%3!==1);
     f.box(w+.10,.045,balcony?.31:.15,M.stone,t,y-h/2-.03,.08);
     for(const dx of [-w/2,0,w/2])f.box(.018,h,.045,M.metal,t+dx,y,.07);
@@ -195,7 +173,23 @@ export function makeCorridorFrontages({palette:M,sign,quad,frontageStats,frontag
    door(f,0,base+.03,entryWidth,office?1.24:1.04,{double:office||mall,wood:key==='housing'});
    f.box(Math.min(width,entryWidth+.8),.065,office?.75:.40,office?M.glass:M.stone,0,base+1.40,.34);
    f.box(entryWidth+.25,.022,.022,M.lamp,0,base+1.36,.50);
-   if(s.name)sign(f,s.name,Math.min(width*.85,5.5),.37,0,base+1.79,.20,key==='haiyun'?7:key==='jiliang'?6:1);
+   if(key==='tianjiao'||key==='haiyun'){
+    // A raised threshold continues over the exposed hillside foundation.
+    const span=Math.min(width-.15,entryWidth+1.56);
+    f.box(span,.105,.96,M.stone,0,base-.01,.52);
+    f.box(span,.045,.032,M.lamp,0,base-.038,1.);
+    for(const side of [-1,1]){
+     const u=side*(span*.5-.074);
+     f.box(.04,.35,.041,M.metal,u,base+.20,.915);
+     f.box(.042,.042,.78,M.metal,u,base+.38,.545);
+     f.box(.154,.18,.20,M.stone,u,base+.115,.48);
+    }
+   }
+   if(s.name){
+    const w=Math.min(width*.85,Math.max(2.7,s.name.length*.62));
+    f.box(w+.036,.424,.14,M.metal,0,base+1.79,.355);
+    sign(f,s.name,w,.39,0,base+1.79,.432,key==='haiyun'?7:key==='jiliang'?6:1);
+   }
    if(width>3){
     const label=s.street==='Changjiang Binjiang Road'?'长江滨江路':s.street;
     sign(f,label,1.6,.25,-width*.31,base+1.15,.19,4);

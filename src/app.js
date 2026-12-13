@@ -1,155 +1,164 @@
-import { flightChapters, flightDuration } from './river-flight.js';
+import {flightChapters,flightDuration} from './river-flight.js';
 
-const play = document.querySelector('#play');
-const playShape = document.querySelector('#play-shape');
-const fullscreen = document.querySelector('#fullscreen');
-const viewer = document.querySelector('#viewer');
-const scrub = document.querySelector('#scrub');
-const timer = document.querySelector('#timer');
-const shotName = document.querySelector('#shot-name');
-const status = document.querySelector('#status');
-const chapters = Array.from(document.querySelectorAll('nav button'));
-const canvas = document.querySelector('#gl');
-const watchTab = document.querySelector('#watch-tab');
-const flightTab = document.querySelector('#flight-tab');
-const exploreTab = document.querySelector('#explore-tab');
-const exploreControls = document.querySelector('#explore-controls');
-const track = document.querySelector('.track');
-const chapterNav = document.querySelector('nav');
-const flightNav = document.querySelector('#flight-chapters');
-const where = document.querySelector('#where');
+const byId=id=>document.getElementById(id);
+const play=byId('play'),playShape=byId('play-shape'),fullscreen=byId('fullscreen');
+const viewer=byId('viewer'),scrub=byId('scrub'),timer=byId('timer'),shotName=byId('shot-name');
+const status=byId('status'),canvas=byId('gl'),track=document.querySelector('.track');
+const tabs={watch:byId('watch-tab'),flight:byId('flight-tab'),explore:byId('explore-tab')};
+const watchNav=byId('watch-chapters'),flightNav=byId('flight-chapters');
+const chapters=Array.from(watchNav.querySelectorAll('button'));
+const where=byId('where'),exploreControls=byId('explore-controls');
+const shortTime=ms=>[Math.floor(ms/60000),Math.floor(ms/1000)%60].map(n=>String(n).padStart(2,'0')).join(':');
+const watchLabels=['江上 · 洪崖洞夜色','推近 · 戴家巷屋檐','抬升 · 洪崖洞','广角 · 嘉陵江与千厮门大桥'];
+const flightStops=['朝天门大桥','两江交汇','东水门大桥','来福士','嘉陵江岸','6 号线过桥','洪崖洞','沿崖回望','两江夜景'];
 
-if (!document.fullscreenEnabled) fullscreen.hidden = true;
-fullscreen.addEventListener('click', async () => {
-  if (document.fullscreenElement) await document.exitFullscreen();
+if(!document.fullscreenEnabled)fullscreen.hidden=true;
+fullscreen.addEventListener('click',async()=>{
+  if(document.fullscreenElement)await document.exitFullscreen();
   else await viewer.requestFullscreen();
 });
-document.addEventListener('fullscreenchange', () => {
-  const label = document.fullscreenElement ? '退出全屏' : '全屏';
-  fullscreen.setAttribute('aria-label', label);
-  fullscreen.title = label;
+document.addEventListener('fullscreenchange',()=>{
+  const label=document.fullscreenElement?'退出全屏':'全屏';
+  fullscreen.setAttribute('aria-label',label);fullscreen.title=label;
 });
 
 try {
-  const [{renderScene,renderFlight,renderExplore,district,duration},{setupExplore}] = await Promise.all([
-    import('./scene.js'), import('./explore.js')
+  const [{renderScene,renderFlight,renderExplore,district,duration},{setupExplore}]=await Promise.all([
+    import('./scene.js'),import('./explore.js')
   ]);
-  const explore = setupExplore(canvas,exploreControls,district,renderExplore);
-  const flightButtons=flightChapters.map(([ms,label])=>{
+  const explore=setupExplore(canvas,exploreControls,district,renderExplore);
+  const savedTime={watch:0,flight:0};
+  let view,time=0,playing=false,nextDraw=0,startTime=0,frame,activeChapter,stamp;
+  const total=()=>view==='flight'?flightDuration:duration;
+  const jump=ms=>{setPlaying(false);seek(ms);};
+  const flightButtons=flightChapters.map(([ms,label],i)=>{
     const button=document.createElement('button');
-    button.type='button';
-    button.textContent=label;
-    button.addEventListener('click',()=>{setPlaying(false);seek(ms);});
+    button.type='button';button.title=label;
+    button.textContent=flightStops[i]??label;
+    button.dataset.stamp=shortTime(ms);
+    button.setAttribute('aria-label',shortTime(ms)+' '+label);
+    button.setAttribute('aria-pressed','false');
+    button.addEventListener('click',()=>jump(ms));
     flightNav.append(button);
     return button;
   });
-  let view='watch', time=0;
-  const savedTime={watch:0,flight:0};
-  let playing = false;
-  let lastDraw = 0;
-  let startTime = 0;
-  let frame;
-  const total=()=>view==='flight' ? flightDuration : duration;
-  const shortTime=ms=>[Math.floor(ms/60000),Math.floor(ms/1000)%60].map(n=>String(n).padStart(2,'0')).join(':');
+  chapters.forEach((button,i)=>{
+    button.dataset.stamp=String(i+1).padStart(2,'0');
+    button.addEventListener('click',()=>jump(Number(button.dataset.time)));
+  });
 
-  function seek(ms) {
+  function seek(ms){
     time=Math.max(0,Math.min(total(),ms));
-    let phase;
-    if(view==='flight') {
+    let active,phase;
+    if(view==='flight'){
       renderFlight(time);
       const chapter=flightChapters.findLastIndex(([start])=>start<=time);
-      phase=flightChapters[chapter][1];
-      flightButtons.forEach((button,index)=>button.setAttribute('aria-pressed',String(chapter===index)));
-    } else {
+      active=flightButtons[chapter];phase=flightChapters[chapter][1];
+    }else{
       renderScene(time);
-      const chapter=time<1250||time>=11250 ? 0 : time<4750 ? 1 : time<6600 ? 2 : 3;
-      phase=time>=8550&&time<11250 ? '拉远 · 回望江岸' : [
-        '江上 · 洪崖洞夜色','推近 · 戴家巷屋檐','抬升 · 洪崖洞','广角 · 嘉陵江与千厮门大桥'
-      ][chapter];
-      chapters.forEach((button,index)=>button.setAttribute('aria-pressed',String(chapter===index)));
+      const chapter=time<1250||time>=11250?0:time<4750?1:time<6600?2:3;
+      active=chapters[chapter];
+      phase=time>=8550&&time<11250?'拉远 · 回望江岸':watchLabels[chapter];
+    }
+    if(active!==activeChapter){
+      activeChapter?.setAttribute('aria-pressed','false');
+      active.setAttribute('aria-pressed','true');
+      activeChapter=active;
     }
     scrub.value=time;
-    timer.value=shortTime(time)+' / '+shortTime(total());
-    shotName.textContent = phase;
-    scrub.setAttribute('aria-valuetext', shortTime(time) + '，' + phase);
+    scrub.style.setProperty('--played',(100*time/total()).toFixed(2)+'%');
+    const second=Math.floor(time/1000);
+    if(second!==stamp||shotName.textContent!==phase){
+      stamp=second;
+      timer.value=shortTime(time)+' / '+shortTime(total());
+      if(shotName.textContent!==phase)shotName.textContent=phase;
+      scrub.setAttribute('aria-valuetext',shortTime(time)+'，'+phase);
+    }
   }
-  function animate(now) {
-    if (!playing) return;
-    if (now - lastDraw >= 1000/30) {
+  // Keep the next deadline on a 30 Hz clock. Counting from the last callback
+  // drops a refresh whenever the browser presents just under 33.33 ms apart.
+  function animate(now){
+    if(!playing||document.hidden)return;
+    if(now+.55>=nextDraw){
       const elapsed=Math.max(0,now-startTime);
-      if(view==='flight' && elapsed>=total()){
-        seek(total());
-        setPlaying(false);
-        return;
+      if(view==='flight'&&elapsed>=total()){
+        seek(total());setPlaying(false);return;
       }
       seek(elapsed%total());
-      lastDraw = now;
+      const period=1000/30;
+      nextDraw+=period*(1+Math.floor((now+.55-nextDraw)/period));
     }
-    frame = requestAnimationFrame(animate);
+    frame=requestAnimationFrame(animate);
   }
-  function setPlaying(next) {
-    playing = next;
+  function setPlaying(next){
+    playing=next;
     cancelAnimationFrame(frame);
-    play.setAttribute('aria-label', playing ? '暂停' : '播放');
-    playShape.setAttribute('d', playing ? 'M7 5h4v14H7zm6 0h4v14h-4z' : 'M8 5v14l11-7z');
-    if (playing) {
-      startTime = performance.now() - (time >= total() ? 0 : time);
-      lastDraw = 0;
-      frame = requestAnimationFrame(animate);
+    play.setAttribute('aria-label',playing?'暂停':'播放');
+    playShape.setAttribute('d',playing?'M7 5h4v14H7zm6 0h4v14h-4z':'M8 5v14l11-7z');
+    if(playing&&!document.hidden){
+      nextDraw=performance.now();
+      startTime=nextDraw-(time>=total()?0:time);
+      frame=requestAnimationFrame(animate);
     }
   }
-  function switchView(next,place) {
-    if(view===next) return;
-    if(view!=='explore') savedTime[view]=time;
+  function switchView(next,place){
+    if(view===next)return;
+    if(view&&view!=='explore')savedTime[view]=time;
     setPlaying(false);
     explore.stop();
     view=next;
     const free=view==='explore';
     document.body.dataset.view=view;
-    watchTab.setAttribute('aria-pressed',String(view==='watch'));
-    flightTab.setAttribute('aria-pressed',String(view==='flight'));
-    exploreTab.setAttribute('aria-pressed',String(free));
+    for(const [key,button] of Object.entries(tabs))button.setAttribute('aria-pressed',String(key===view));
     play.hidden=track.hidden=free;
-    chapterNav.hidden=view!=='watch';
+    watchNav.hidden=view!=='watch';
     flightNav.hidden=view!=='flight';
-    exploreControls.hidden=!free;
-    where.hidden=!free;
-    if(free) explore.start(place);
-    else {
-      scrub.max=total();
-      seek(savedTime[view]);
-    }
+    exploreControls.hidden=where.hidden=!free;
+    if(free)explore.start(place);
+    else{scrub.max=total();seek(savedTime[view]);}
   }
 
-  seek(0);
-  document.body.dataset.view='watch';
-  status.hidden = true;
-  [play,scrub,watchTab,flightTab,exploreTab,...chapters].forEach(control => control.disabled = false);
-  watchTab.addEventListener('click',()=>switchView('watch'));
-  flightTab.addEventListener('click',()=>switchView('flight'));
-  exploreTab.addEventListener('click',()=>switchView('explore'));
+  for(const [key,button] of Object.entries(tabs))button.addEventListener('click',()=>switchView(key));
   play.addEventListener('click',()=>setPlaying(!playing));
-  scrub.addEventListener('input',()=>{
-    setPlaying(false);
-    seek(Number(scrub.value));
+  scrub.addEventListener('input',()=>jump(Number(scrub.value)));
+  document.addEventListener('keydown',event=>{
+    if(view==='explore'||event.metaKey||event.ctrlKey||event.altKey||
+       event.target.closest('button,input,summary,a,[contenteditable]'))return;
+    if(event.code==='Space'){event.preventDefault();if(!event.repeat)setPlaying(!playing);}
+    if(event.code==='ArrowRight'||event.code==='ArrowLeft'){
+      event.preventDefault();jump(time+(event.code==='ArrowRight'?1:-1)*(view==='flight'?5000:1000));
+    }
   });
-  chapters.forEach(button => button.addEventListener('click',()=>{
-    setPlaying(false);
-    seek(Number(button.dataset.time));
-  }));
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden)cancelAnimationFrame(frame);
+    else if(playing)setPlaying(true);
+  });
   canvas.addEventListener('webglcontextlost',()=>{
-    setPlaying(false);
-    explore.stop();
+    const state={view,playing,time,place:explore.place()};
+    setPlaying(false);explore.stop();
+    history.replaceState({...history.state,cityResume:state},'');
   });
+
   const query=new URLSearchParams(location.search);
-  if(query.has('flight')) {
+  const previous=history.state?.cityResume;
+  if(previous&&Object.hasOwn(tabs,previous.view)){
+    const {cityResume,...rest}=history.state;
+    history.replaceState(rest,'');
+    if(previous.view!=='explore')savedTime[previous.view]=previous.time;
+    switchView(previous.view,previous.place);
+    if(previous.playing)setPlaying(true);
+  }else if(query.has('flight')){
     const seconds=Number(query.get('t'));
-    if(Number.isFinite(seconds)) savedTime.flight=seconds*1000;
+    if(Number.isFinite(seconds))savedTime.flight=seconds*1000;
     switchView('flight');
+  }else if(query.has('explore'))switchView('explore',query.get('place'));
+  else{
+    switchView('watch');
+    if(!matchMedia('(prefers-reduced-motion: reduce)').matches)setPlaying(true);
   }
-  else if(query.has('explore')) switchView('explore',query.get('place'));
-  else if (!matchMedia('(prefers-reduced-motion: reduce)').matches) setPlaying(true);
-} catch (error) {
-  status.textContent = '三维场景未能载入。请用支持 WebGL 2 的浏览器打开，或刷新重试。';
+  status.hidden=true;
+  [play,scrub,...Object.values(tabs),...chapters].forEach(control=>control.disabled=false);
+}catch(error){
+  status.textContent='三维场景未能载入。请用支持 WebGL 2 的浏览器打开，或刷新重试。';
   console.error(error);
 }

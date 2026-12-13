@@ -7,8 +7,8 @@ import {frontageViews} from './waterfront.js';
 
 export const locations = {
   river:{x:-12,y:2.28,z:14.18,yaw:-.27,pitch:.21,mode:'walk'},
-  alley:{x:-84,y:26.06,z:-43.22,yaw:-2.88,pitch:.12,mode:'walk'},
-  cats:{x:-59.6,y:26.06,z:-39.37,yaw:Math.PI,pitch:.22,mode:'walk',fov:74},
+  alley:{x:-86.35,y:26.06,z:-45.05,yaw:-2.82,pitch:.071,mode:'walk',fov:54},
+  cats:{x:-60.26,y:26.06,z:-39.97,yaw:-2.704,pitch:.168,mode:'walk',fov:63},
   upper:{x:-9,y:26.06,z:-35,yaw:Math.PI,pitch:.13,mode:'walk'},
   hongyaShop:{label:'洪崖洞 · 临江门头',description:'石拱、横竖招牌与木构廊檐',x:13.8,y:coreHeight(7.57)+1.2,z:10.7,yaw:0,pitch:.13,mode:'fly',fov:65},
   terrace:{x:-10.7,y:7.57,z:6.56,yaw:-.53,pitch:.16,mode:'walk'},
@@ -43,6 +43,10 @@ export function configureWaterfrontLocations(district){
     const p=frontageViews.find(p=>String(p.id)===String(id)&&!district.blocked(p.x,p.y+EYE_HEIGHT,p.z,BODY_RADIUS)&&(p.mode==='fly'||district.floors(p.x,p.z).some(h=>Math.abs(h-p.y)<.15)));
     if(p)locations[key]={...p,label,description:'独立楼栋立面 · 夜间街景'};
   }
+  // Face the entrance instead of the steep retaining wall beside the camera.
+  if(locations.haiyun)Object.assign(locations.haiyun,{x:268.38,y:17.39,z:52.14,yaw:-1.68,pitch:.024,fov:52});
+  if(locations.tianjiao)Object.assign(locations.tianjiao,{yaw:2.84,pitch:.21,fov:54});
+  if(locations.waterfrontMuseum)Object.assign(locations.waterfrontMuseum,{yaw:-.463,pitch:.135,fov:53});
   if(locations.chaqian)locations.waterfrontJiabin=locations.chaqian;
 }
 
@@ -53,6 +57,17 @@ export function setupExplore(canvas, root, district, render) {
   const eye=EYE_HEIGHT, keys=new Set();
   const modeButtons=[...root.querySelectorAll('[data-mode]')];
   const placeButtons=[...root.querySelectorAll('[data-place]')];
+  const sections=[...root.querySelectorAll('[data-section]')];
+  const elevation=document.getElementById('where-elevation');
+  let currentPlace,hiddenAt=0,position='';
+  function openSection(id){
+    for(const button of sections){
+      const selected=button.getAttribute('aria-controls')===id;
+      button.setAttribute('aria-pressed',String(selected));
+      document.getElementById(button.getAttribute('aria-controls')).hidden=!selected;
+    }
+  }
+  sections.forEach(button=>button.addEventListener('click',()=>openSection(button.getAttribute('aria-controls'))));
   const help=root.querySelector('#explore-help');
   const whereName=document.querySelector('#where-name'), whereWay=document.querySelector('#where-way');
   const bounds=districtBounds;
@@ -61,7 +76,17 @@ export function setupExplore(canvas, root, district, render) {
   const moveKeys=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowLeft','ArrowDown','ArrowRight',
     'Space','KeyQ','KeyE','KeyC','ShiftLeft','ShiftRight','Equal','Minus','NumpadAdd','NumpadSubtract']);
   let active=false, mode='walk', ground, frame, start, last, lastDraw, drag;
-  let zoom=56;
+  let zoom=56,aspect=16/9;
+  function measure(){
+    if(!active)return;
+    const {width,height}=canvas.getBoundingClientRect();
+    if(width<1||height<1)return;
+    const ratio=width/height;
+    aspect=Math.abs(ratio-16/9)<.005?16/9:clamp(ratio,.42,3.5);
+  }
+  // Read layout only when the stage changes, never on a movement frame.
+  const resize=new ResizeObserver(measure);
+  resize.observe(canvas);
   const pointers=new Map();
   let pinchDistance;
   let ride=null,nearLift=null,focusPlace=null;
@@ -91,7 +116,12 @@ export function setupExplore(canvas, root, district, render) {
 
   function jump(place) {
     ride=null;
-    const target=locations[place];focusPlace=target;
+    const target=locations[place];focusPlace=target;currentPlace=place;
+    for(const button of placeButtons){
+      const selected=button.dataset.place===place||locations[button.dataset.place]===target;
+      button.setAttribute('aria-pressed',String(selected));
+      if(selected)openSection(button.parentElement.id);
+    }
     mode=target.mode;
     ground=target.y;
     camera.position.set(target.x,target.y+(mode==='walk'?eye:0),target.z);
@@ -147,29 +177,42 @@ export function setupExplore(canvas, root, district, render) {
       if(t===1)ride=null;
     }
     nearLift=mode==='walk' ? district.transfers.find(t=>Math.hypot(camera.position.x-t.x,camera.position.z-t.z)<1.5 && (Math.abs(ground-t.low)<.4||Math.abs(ground-t.high)<.4)) : null;
-    rideButton.hidden=!(nearLift||ride);
-    rideButton.disabled=!!ride;
-    if(ride)rideButton.textContent='电梯运行中…';
-    else if(nearLift)rideButton.textContent=Math.abs(ground-nearLift.low)<.4 ? 'E · 乘电梯上桥' : 'E · 乘电梯到滨江路';
-    canvas.dataset.position=[camera.position.x,ground,camera.position.z].map(v=>v.toFixed(3)).join(',');
-    if (camera.fov!==zoom) {
-      camera.fov=zoom;
+    if(rideButton.hidden===!!(nearLift||ride))rideButton.hidden=!(nearLift||ride);
+    if(rideButton.disabled!==!!ride)rideButton.disabled=!!ride;
+    if(ride||nearLift){
+      const label=ride?'电梯运行中…':Math.abs(ground-nearLift.low)<.4?'E · 乘电梯上桥':'E · 乘电梯到滨江路';
+      if(rideButton.textContent!==label)rideButton.textContent=label;
+    }
+    const fov=aspect<16/9?Math.min(98,2*THREE.MathUtils.radToDeg(
+      Math.atan(Math.tan(THREE.MathUtils.degToRad(zoom*.5))*Math.min(1.59,(16/9)/aspect)))):zoom;
+    if(camera.fov!==fov||camera.aspect!==aspect){
+      camera.aspect=aspect;camera.fov=fov;
       camera.updateProjectionMatrix();
     }
-    const nearPreset=focusPlace?.label&&Math.hypot(camera.position.x-focusPlace.x,camera.position.z-focusPlace.z)<3;
-    const nearbyFacade=mode==='walk' ? frontageViews.find(p=>Math.hypot(p.x-camera.position.x,p.z-camera.position.z)<6&&Math.abs(p.y-ground)<1.2) : null;
-    const [name,directions]=nearPreset?[focusPlace.label,focusPlace.description]:nearbyFacade?[nearbyFacade.name,'沿街漫游 · 看门面、屋檐与江景']:riverArea(camera.position.x,camera.position.y,camera.position.z);
-    if(name!==whereName.textContent) whereName.textContent=name;
-    if(directions!==whereWay.textContent) whereWay.textContent=directions;
-    whereWay.hidden=!directions;
-    document.querySelector('#where-elevation').textContent=`场景高程约 ${Math.round(WATER_DATUM+(camera.position.y-(mode==='walk'?eye:0))/UNIT)} 米`;
+    const key=[camera.position.x,mode==='walk'?ground:camera.position.y,camera.position.z].map(v=>v.toFixed(3)).join(',');
+    if(position!==key+mode+currentPlace){
+      position=key+mode+currentPlace;
+      canvas.dataset.position=key;
+      const nearPreset=focusPlace?.label&&Math.hypot(camera.position.x-focusPlace.x,camera.position.z-focusPlace.z)<3;
+      const nearbyFacade=mode==='walk'?frontageViews.find(p=>Math.hypot(p.x-camera.position.x,p.z-camera.position.z)<6&&Math.abs(p.y-ground)<1.2):null;
+      const [name,directions]=nearPreset?[focusPlace.label,focusPlace.description]:nearbyFacade?[nearbyFacade.name,'沿街漫游 · 看门面、屋檐与江景']:riverArea(camera.position.x,camera.position.y,camera.position.z);
+      if(name!==whereName.textContent)whereName.textContent=name;
+      if(directions!==whereWay.textContent)whereWay.textContent=directions;
+      if(whereWay.hidden===!!directions)whereWay.hidden=!directions;
+      const level='场景高程约 '+Math.round(WATER_DATUM+(camera.position.y-(mode==='walk'?eye:0))/UNIT)+' 米';
+      if(elevation.textContent!==level)elevation.textContent=level;
+    }
     render(camera,Math.max(0,now-start));
   }
   function loop(now) {
-    if(!active) return;
+    if(!active||document.hidden)return;
     move(Math.min(.04,Math.max(0,(now-last)/1000)));
     last=now;
-    if(now-lastDraw>=32) { lastDraw=now; paint(now); }
+    if(now+.55>=lastDraw){
+      const period=1000/30;
+      lastDraw+=period*(1+Math.floor((now+.55-lastDraw)/period));
+      paint(now);
+    }
     frame=requestAnimationFrame(loop);
   }
 
@@ -185,10 +228,19 @@ export function setupExplore(canvas, root, district, render) {
   window.addEventListener('keyup',event=>keys.delete(event.code));
   window.addEventListener('blur',()=>keys.clear());
   document.addEventListener('visibilitychange',()=>{
-    if(document.hidden) keys.clear();
+    if(!active)return;
+    if(document.hidden){
+      keys.clear();cancelAnimationFrame(frame);hiddenAt=performance.now();
+    }else{
+      const now=performance.now(),delay=hiddenAt?now-hiddenAt:0;
+      start+=delay;
+      if(ride)ride.start+=delay;
+      hiddenAt=0;last=lastDraw=now;
+      cancelAnimationFrame(frame);frame=requestAnimationFrame(loop);
+    }
   });
   canvas.addEventListener('pointerdown',event=>{
-    if(!active || event.button!==0) return;
+    if(!active || event.button!==0||pointers.size>=2)return;
     canvas.focus({preventScroll:true});
     canvas.setPointerCapture(event.pointerId);
     pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
@@ -245,10 +297,11 @@ export function setupExplore(canvas, root, district, render) {
   });});
 
   return {
+    place:()=>currentPlace,
     start(place) {
-      active=true;
+      active=true;measure();
       start=last=performance.now();
-      lastDraw=0;
+      lastDraw=last+1000/30;hiddenAt=document.hidden?last:0;
       jump(Object.hasOwn(locations,place) ? place : 'river');
       canvas.focus({preventScroll:true});
       frame=requestAnimationFrame(loop);
