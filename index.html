@@ -154,10 +154,12 @@
       <button data-time="7350" type="button" aria-pressed="false" disabled>江桥同框</button>
     </nav>
     <nav id="flight-chapters" aria-label="两江飞行章节" hidden></nav>
-    <details class="map-audit">
+    <div class="references">
+      <a class="check-terrain" href="./terrain.html">卫星与地形对照 ↗</a>
+      <details class="map-audit">
       <summary>街景、建筑与地图依据</summary>
       <div class="map-audit-body">
-        <img src="./data/building-coverage.svg" alt="完整场景建筑覆盖图，蓝色为地图建筑，紫色为卫星影像提取建筑，金色为漫游步道" loading="lazy">
+        <a href="./data/building-coverage.svg" target="_blank" rel="noreferrer" title="放大建筑覆盖图"><img src="./data/coverage-1213.webp" alt="完整场景建筑覆盖图，蓝色为地图建筑，紫色为卫星影像提取建筑，金色为漫游步道" loading="lazy"></a>
         <div><h2>沿着两江，认出重庆</h2>
           <p>从「自由探索 → 半岛地势」俯瞰渝中，再切到「两江交汇」看两种江水在朝天门相遇。点击标题旁的雨夜或暮色，可以换一个光线看山脊和崖壁。</p>
           <p>地形参考 Copernicus GLO-30，结合 2026 年 7 月 21 日和 11 月 28 日两期 Sentinel-2 影像核对水域与植被。半岛的高楼会抬高卫星测得的地表高度，已按道路、岸线与公开平台标高校正。台阶、隧道和部分坡度仍为推算。</p>
@@ -175,7 +177,8 @@
           <p><a href="https://www.arcgis.com/apps/mapviewer/index.html?basemap=satellite&amp;center=106.5816,29.5769&amp;level=13" target="_blank" rel="noreferrer">打开卫星地图 ↗</a></p>
         </div>
       </div>
-    </details>
+      </details>
+    </div>
     <footer>雨夜实景模拟 <span>·</span> 建筑轮廓 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>、<a href="https://docs.overturemaps.org/attribution/#buildings" target="_blank" rel="noreferrer">Overture Maps</a>（ODbL）<span>·</span> 影像提取轮廓 <a href="https://zenodo.org/records/8174931" target="_blank" rel="noreferrer">Qian Shi et al.</a>（CC BY 4.0）<span>·</span> 地形 <a href="https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM" target="_blank" rel="noreferrer">Copernicus DEM</a>、Sentinel-2 与 <a href="https://doi.org/10.2905/85005901-3A49-48DD-9D19-6261354F56FE" target="_blank" rel="noreferrer">GHSL</a><span>·</span> 运镜基于 <a href="https://github.com/dotslashsimran/simcraft/blob/main/skills/video/perspective-illusion/SKILL.md" target="_blank" rel="noreferrer">Simcraft</a></footer>
   </main>
   <script type="module" src="./src/app.js"></script>

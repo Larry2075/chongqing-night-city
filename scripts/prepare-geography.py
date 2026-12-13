@@ -1,6 +1,6 @@
 """Rebuild checked WGS84 geometry. Dev dependencies: shapely.
 Input: OSM map API XML cached at /tmp/cq-rivers-map.osm. For terrain see prepare-relief.py.
-No imagery is redistributed with the site. Units retain the existing scene scale.
+This script does not use imagery. For the optional satellite comparison see docs/relief.md. Units retain the existing scene scale.
 """
 import json, xml.etree.ElementTree as ET
 from pathlib import Path

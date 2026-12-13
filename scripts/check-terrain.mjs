@@ -60,3 +60,20 @@ for(const r of Object.values(routes)){
 }
 console.log(JSON.stringify({triangles,roadSamples,problems},null,2));
 assert.equal(problems.length,0,'Rendered terrain intrudes into a path or road');
+
+// Keep the lightweight, independently loaded elevation guide in sync.
+{
+  const {sections}=await import('../data/sections.js');
+  const {revision}=await import('../data/surface.js');
+  assert.equal(sections.revision,revision,'Rebuild the guide with npm run mesh');
+  const anchors=[[170,187,227,257],[257,196,180,170],[170,270,170]];
+  assert.equal(sections.profiles.length,anchors.length);
+  for(const [k,{name,points,marks}] of sections.profiles.entries()){
+    assert.equal(points[0][0],0);
+    for(const [i,[distance,h,x,z]] of points.entries()){
+      if(i)assert.ok(distance>points[i-1][0],name+' has a non-increasing distance');
+      assert.ok(h>=170&&h<=310&&x>=0&&x<=448&&z>=0&&z<=298,name+' lies outside the guide');
+    }
+    assert.deepEqual(marks.map(([i])=>Math.round(points[i][1])),anchors[k],name+' elevation changed');
+  }
+}

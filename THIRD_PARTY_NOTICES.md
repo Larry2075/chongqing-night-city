@@ -7,7 +7,7 @@
 - 卫星影像提取建筑轮廓：[Qian Shi et al.](https://zenodo.org/records/8174931)，CC BY 4.0，已做区域裁剪与场景坐标转换。
 - 核心区建筑源自 Overture 2026-10-21.0，外围简化建筑源自 [Overture 2026-11-18.0](https://docs.overturemaps.org/attribution/#buildings)。地图派生数据依据 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供，详见[数据与生成脚本](https://github.com/Larry2075/chongqing-night-city/tree/main/data)。
 - [Copernicus DEM GLO-30](https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM) 的裁剪、滤波和网格重建结果用于场景地形。produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
-- [Sentinel-2 L2A](https://registry.opendata.aws/sentinel-2-l2a-cogs/) 的红光、绿光与近红外数据用于植被估计、河道辨识和水域对照。Contains modified Copernicus Sentinel data (2026).
+- [Sentinel-2 L2A](https://registry.opendata.aws/sentinel-2-l2a-cogs/) 的红光、绿光与近红外数据用于植被估计、河道辨识和水域对照。另有 2026 年 7 月 21 日和 11 月 28 日真彩色影像（TCI）的裁剪与压缩版本用于独立对照页。Contains modified Copernicus Sentinel data (2026).
 - [GHS-BUILT-H R2023A](https://doi.org/10.2905/85005901-3A49-48DD-9D19-6261354F56FE)，Pesaresi, Martino & Politis, Panagiotis (2023)。© European Union, European Commission, Joint Research Centre (JRC)。2018 年 100 米网格建筑净高经重投影与体量调整，仅用于估计外围缺失的楼高。
 - [Delaunator](https://github.com/mapbox/delaunator) 与 [robust-predicates](https://github.com/mourner/robust-predicates) 用于离线构建网格，无运行时依赖。地形制作和误差说明见 [docs/relief.md](./docs/relief.md)。
 

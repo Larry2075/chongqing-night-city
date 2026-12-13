@@ -8,8 +8,16 @@
 
 - 平面依据为 [OpenStreetMap](https://www.openstreetmap.org/copyright) 的 WGS84 岸线、道路和建筑轮廓。原点为东经 106.57512184239037°、北纬 29.5649409009097°，场景 X 向东、Y 向上、Z 向北。沿用旧数据的经纬度换算，显示与路程计算分别给 X、Z 乘 0.97267、0.99849，在本地范围内近似等比例。校正了原画面的水平镜像，地图、文字、镜头与左右操作同步。
 - 地形源为 [Copernicus DEM GLO-30](https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM) 的 N29 E106 图幅，原始采样间距约 1 角秒。取像素中心，先剔除水面，再对建成区使用形态学开运算与局部低分位估计地面，植被密集的山脊少削减。高楼、林冠和桥面仍可能造成偏差。核心区以 10 个场景单位（约 28.6 米）采样，外围逐渐降采样，远山起伏来自同一模型。
-- 两期 Sentinel-2 L2A 使用 [2026-07-21](https://earth-search.aws.element84.com/v1/collections/sentinel-2-l2a/items/S2B_48RXT_20260721_0_L2A) 和 [2026-11-28](https://earth-search.aws.element84.com/v1/collections/sentinel-2-l2a/items/S2B_48RXT_20261128_0_L2A) 的 48RXT 瓦片。绿光、红光、近红外各取 10 米分辨率的 760 × 840 像素，坐标为 UTM 48N（EPSG:32648）。红光与近红外提供植被指数，绿光与近红外帮助排除水面。网页只加载处理后的地形与覆盖信息。
+- 两期 Sentinel-2 L2A 使用 [2026-07-21](https://earth-search.aws.element84.com/v1/collections/sentinel-2-l2a/items/S2B_48RXT_20260721_0_L2A) 和 [2026-11-28](https://earth-search.aws.element84.com/v1/collections/sentinel-2-l2a/items/S2B_48RXT_20261128_0_L2A) 的 48RXT 瓦片。绿光、红光、近红外各取 10 米分辨率的 760 × 840 像素，坐标为 UTM 48N（EPSG:32648）。红光与近红外提供植被指数，绿光与近红外帮助排除水面。三维场景只加载处理后的地形与覆盖信息。
 - 水面是统一的 170 米场景基准，1 米为 0.35 个场景单位。此处没有把水尺、不同年代的地形、平台名称与地方工程高程做精确基准转换。江滩、水边台阶、桥梁净空与挡墙均为近似。此模型仅供视觉漫游。
+
+### 同范围俯视图
+
+[卫星与地形对照](https://larry2075.github.io/chongqing-night-city/terrain.html)为单独加载的静态页面。两张卫星图从上述日期的 TCI 真彩色产品裁出，范围为 UTM 48N 东坐标 650810–655290 米、北坐标 3270480–3273460 米。每张 448 × 298 像素，经 WebP 压缩。原始栅格没有打进游戏。
+
+模型俯视图来自 2026 年 12 月 13 日的暮色场景。镜头朝下，按水面和投影格网北向对准同一区域。相机在场景坐标 (169.0332, 900, 122.5994)，垂直视场为 2 × atan(521.50 / 900)。楼顶与山坡仍受透视影响，三维模型的明暗和水色没有按冬季卫星图重新配色。
+
+剖面由 `scripts/terrain-sections.mjs` 从实际场景的高度函数按不超过 8 米的间距采样，按水平距离绘制。平面与立面使用不同缩放。更新地形后 `npm run mesh` 同步生成剖面数据。如需更新两岸俯视截图或建筑覆盖缩略图，应按相同范围重拍或重新生成，并更换对应的文件名。全区水面统计使用下文的较大范围，区别于俯视图的局部展示。
 
 ### 水面轮廓对照
 

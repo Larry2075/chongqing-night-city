@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL(process.argv.includes('--dist') ? './dist/' : '.', import.meta.url));
 const port = Number(process.env.PORT || 8773);
-const types = { '.html':'text/html', '.js':'text/javascript', '.css':'text/css', '.svg':'image/svg+xml', '.json':'application/json', '.jpg':'image/jpeg', '.png':'image/png' };
+const types = { '.html':'text/html', '.js':'text/javascript', '.css':'text/css', '.svg':'image/svg+xml', '.json':'application/json', '.webp':'image/webp', '.jpg':'image/jpeg', '.png':'image/png' };
 
 const server = createServer(async (request, response) => {
   try {

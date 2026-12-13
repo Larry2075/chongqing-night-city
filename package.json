@@ -11,7 +11,7 @@
     "check:corridor": "node scripts/check-corridor.mjs",
     "check:landmarks": "node scripts/check-landmarks.mjs",
     "check:one-take": "node scripts/check-one-take.mjs",
-    "mesh": "node scripts/refine-terrain.mjs"
+    "mesh": "node scripts/refine-terrain.mjs && node scripts/terrain-sections.mjs"
   },
   "dependencies": {
     "three": "0.170.0"

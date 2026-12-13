@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0b121b">
+  <title>两江地形对照 · 雨夜重庆</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./terrain.css">
+</head>
+<body>
+<main>
+  <header>
+    <a class="brand" href="./index.html">雨夜重庆</a>
+    <a class="back" href="./index.html?explore=1&amp;place=basin&amp;light=dusk">回到三维城市 <span>↗</span></a>
+  </header>
+  <div class="intro"><div>
+    <h1>两江地形对照</h1>
+    <p>拖动分界线，看渝中半岛的岸线、桥位和两江交汇处。</p>
+  </div>
+  <div class="bar">
+    <div class="tabs" aria-label="选择卫星影像日期" role="group">
+      <button id="summer" aria-pressed="true">7 月 21 日</button><button id="winter" aria-pressed="false">11 月 28 日</button>
+    </div>
+    <button id="shore" aria-pressed="true"><i></i>岸线</button>
+  </div></div>
+  <div class="pair">
+    <section aria-label="卫星影像和三维场景俯视图">
+      <div class="image" id="compare">
+        <img src="./data/peninsula-6eee7a7c.webp" alt="重庆场景暮色俯视截图" width="1120" height="745">
+        <img src="./data/s2-20260721-d607bfbb.webp" id="satellite" alt="Sentinel-2 真彩色卫星影像" width="448" height="298">
+        <svg viewBox="0 0 448 298" aria-hidden="true" preserveAspectRatio="none">
+          <path id="coast" vector-effect="non-scaling-stroke"/>
+          <path id="cut" vector-effect="non-scaling-stroke"/>
+          <circle id="focus" r="3.4"/>
+        </svg>
+        <span id="pinname" aria-hidden="true"></span>
+        <div class="divider"><b>‹&nbsp; ›</b></div>
+        <span class="tag left">卫星影像</span>
+        <span class="tag right">模型俯视</span>
+        <div class="scale"><span>500 米</span></div>
+        <span class="north">↑<br>N</span>
+        <input type="range" id="split" min="0" max="100" value="50" aria-label="卫星影像显示比例">
+      </div>
+      <div class="legend"><span id="source">Sentinel-2 · 2026.07.21</span><span>北朝上 · 4.48 × 2.98 公里</span></div>
+    </section>
+    <section class="section" aria-label="模型地形剖面">
+      <div class="heading"><h2>沿线看高差</h2><span>模型估算</span></div>
+      <div class="tabs" id="tabs" role="group" aria-label="剖面位置"></div>
+      <div class="metrics"><div><span>场景高程</span><strong id="height"></strong> 米</div>
+        <div><span>距剖面起点</span><strong id="distance"></strong> 米</div></div>
+      <div class="plot">
+        <span style="top:8.47%">270</span><span style="top:49.15%">220</span><span style="top:89.83%">170</span>
+        <svg viewBox="0 0 312 118" preserveAspectRatio="none" aria-hidden="true">
+          <defs><linearGradient id="fill" x2="0" y2="1">
+            <stop stop-color="#f4b877" stop-opacity=".38"/><stop offset="1" stop-color="#f4b877" stop-opacity=".02"/>
+          </linearGradient></defs>
+          <path class="grid" d="M0 10H312 M0 58H312 M0 106H312"/>
+          <path id="land"/><path id="line"/><g id="dots"></g><path id="cursor"/><circle id="here" r="4.6"/>
+        </svg>
+        <input id="probe" type="range" min="0" max="100" step="1" value="0" aria-label="剖面取样位置">
+      </div>
+      <div id="stops"></div>
+      <p id="explain"></p>
+      <a id="visit" class="open" href="./index.html?explore=1&amp;light=dusk&amp;place=stairs"><span id="cta">去现场漫游</span> <span>↗</span></a>
+    </section>
+  </div>
+  <div class="notes">
+    <p><strong>看岸线</strong>　绿色线是模型使用的地图岸线。拖到左右两端可以看完整单图。水位、桥影和影像时间都会影响吻合度。模型按江面配准，采用透视投影，高楼顶部会有位移。</p>
+    <p><strong>读剖面</strong>　金色线连接取样点。拖动曲线或点地点，地图会同步标出位置。纵向放大以便看清高差。剖面沿折线采样，不能当作实地测量或步行导航。</p>
+  </div>
+  <footer>
+    <p><a href="./docs/relief.md">数据与方法</a> · <a href="./docs/shore-audit.json">两期水域对照</a> · <a href="./data/building-coverage.svg">建筑覆盖图</a> · <a href="./THIRD_PARTY_NOTICES.md">来源与许可</a></p>
+    <p>地形依据 Copernicus GLO-30，卫星影像来自 Sentinel-2 L2A（48RXT，10 米真彩色）。地图及轮廓 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>、<a href="https://docs.overturemaps.org/attribution/#buildings">Overture Maps</a>、<a href="https://zenodo.org/records/8174931">Qian Shi et al.</a>。GHSL © European Union, European Commission, Joint Research Centre.</p>
+    <p lang="en">Contains modified Copernicus Sentinel data (2026). Terrain produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.</p>
+  </footer>
+</main>
+<script type="module" src="./src/terrain-guide.js"></script>
+</body>
+</html>
