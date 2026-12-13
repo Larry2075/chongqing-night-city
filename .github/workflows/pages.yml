@@ -1,34 +1,45 @@
-name: Deploy city to GitHub Pages
+name: Deploy Chongqing Streets to GitHub Pages
+
 on:
   push:
     branches: [main]
   workflow_dispatch:
+
 permissions:
   contents: read
+
 concurrency:
   group: pages
   cancel-in-progress: false
+
 jobs:
-  build:
+  verify:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
           cache: npm
-      - run: npm ci
-      - run: npm run check
-      - run: npm run check:corridor
-      - run: npm run check:one-take
-      - run: npm run check:landmarks
-      - run: npm run build
+          cache-dependency-path: 工程/package-lock.json
+      - name: Verify geometry, game systems and the checked-in HTML
+        working-directory: 工程
+        run: |
+          npm ci --no-audit --no-fund
+          npm run check
+      - name: Stage only the tested single-file game
+        run: |
+          mkdir dist
+          cp 重庆街头.html dist/index.html
+          sha256sum dist/index.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:
           path: dist
   deploy:
-    needs: build
+    needs: verify
     runs-on: ubuntu-latest
     permissions:
       pages: write

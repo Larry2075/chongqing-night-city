@@ -1,0 +1,13 @@
+重庆街头　·　本机离线游戏
+实地街道、江岸、山势与地标按公开地理资料搭建。部分建筑高度、道路坡度、隧道断面与街面陈设为估算或创作。仅供游戏体验。
+地图数据 © OpenStreetMap contributors，https://www.openstreetmap.org/copyright
+Overture Maps Foundation 及贡献方 https://docs.overturemaps.org/attribution/#buildings
+地图派生数据按 ODbL 1.0 提供。派生数据与构建脚本见工程目录。https://opendatacommons.org/licenses/odbl/1-0/
+Qian Shi et al. East Asia building footprints https://zenodo.org/records/8174931 CC BY 4.0，区域裁剪、简化与坐标转换。
+Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA. Contains modified Copernicus Sentinel data (2026).
+European Commission, Joint Research Centre (JRC) © European Union 2023. GHS-BUILT-H R2023A, Pesaresi, Martino & Politis, Panagiotis, doi:10.2905/85005901-3A49-48DD-9D19-6261354F56FE. Reprojected for estimated building heights.
+Three.js · fflate · Simcraft 许可如下。
+
+Sky radiance derived from Kloofendal 48d Partly Cloudy (Pure Sky) by Greg Zaal and Jarod Guest, Poly Haven, CC0 1.0.
+https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky
+https://polyhaven.com/license

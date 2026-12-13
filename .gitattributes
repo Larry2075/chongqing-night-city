@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.jpg binary
+*.webp binary
+/重庆街头.html -text -diff linguist-generated=true

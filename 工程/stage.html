@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,height=device-height,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#101b21">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:,">
+<title>重庆街头</title>
+<style>/*STYLE*/</style>
+</head>
+<body>
+<main id="game" tabindex="-1" aria-label="重庆街头，第三人称城市驾驶与步行游戏">
+<canvas id="gl" aria-label="重庆街头。WASD 移动，F 上下车，E 互动，M 打开地图和操作指南。"></canvas>
+<div id="hud"></div>
+<div id="overlay" hidden></div>
+<div id="status" role="status"><div><span>CHONGQING　/　29°34′ N</span><strong>重庆街头</strong><i></i><p id="progress">正在进入渝中半岛</p><noscript><style>#progress,#status i{display:none}</style>请用已启用 JavaScript 和硬件加速的浏览器打开此文件。</noscript></div></div>
+</main>
+<template id="copyright"><pre><!--COPY--></pre></template>
+<!--PACKETS-->
+<script>
+(()=>{
+  'use strict';
+  const label=document.getElementById('progress');
+  function failed(e){
+    const el=document.getElementById('status');el.hidden=false;
+    const message=String(e?.message||e);
+    label.textContent=(/WebGL|context creation/i.test(message)?'需要 WebGL 2。请用支持硬件加速的新版浏览器打开，或关闭其他 3D 页面后重试。':'载入未完成。'+message)+'　点击重试';
+    el.setAttribute('role','button');el.tabIndex=0;el.style.cursor='pointer';
+    el.onkeydown=ev=>{if(ev.code==='Enter'||ev.code==='Space')location.reload()};
+    el.onclick=()=>location.reload();
+    console.error(e);
+  }
+  function bytes(name){
+    const node=document.getElementById(name);
+    if(!node)throw new Error('找不到内置资源 '+name);
+    const text=node.textContent;node.remove();
+    return decode(text,Number(node.dataset.size));
+  }
+  /*DECODE*/
+  // Blob takes a copy immediately. Retire the now-private decode buffer.
+  function blob(chunk,type){
+    const value=new Blob([chunk],{type});
+    chunk.buffer.transfer?.(0);
+    return value;
+  }
+  window.cqBin=bytes;
+  window.cqZip=async name=>{
+    const packet=blob(bytes(name),'application/gzip').stream().pipeThrough(new DecompressionStream('gzip'));
+    return new Uint8Array(await new Response(packet).arrayBuffer());
+  };
+  async function start(){
+    if(!('DecompressionStream' in window))throw Error('需要支持离线解压的现代浏览器。');
+    const script=URL.createObjectURL(blob(await window.cqZip('code'),'text/javascript'));
+    try{await import(script)}finally{URL.revokeObjectURL(script);delete window.cqBin;delete window.cqZip}
+  }
+  requestAnimationFrame(()=>start().catch(failed));
+})();
+</script>
+</body></html>

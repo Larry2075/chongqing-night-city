@@ -1,0 +1,20 @@
+{
+  "name": "chongqing-streets",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build-local.mjs",
+    "check": "node scripts/check-terrain.mjs && node scripts/check-storage.mjs && node scripts/check-bindings.mjs && node scripts/check-geometry.mjs && node scripts/check-game.mjs && node scripts/check-data.mjs",
+    "mesh": "node scripts/refine-terrain.mjs",
+    "smoke": "node scripts/smoke-local.mjs",
+    "profile": "node scripts/profile-local.mjs"
+  },
+  "dependencies": {
+    "three": "0.170.0"
+  },
+  "devDependencies": {
+    "delaunator": "5.0.1",
+    "esbuild": "0.28.2"
+  }
+}

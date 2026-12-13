@@ -1,0 +1,74 @@
+
+> chongqing-streets@1.0.0 build
+> node scripts/build-local.mjs
+
+Survey terrain: 195907 triangles, 594515 bytes
+Road clearances: 219 adjusted, 9 ambiguous fragments left open
+Verified 10121 footprints, 7965 streamed in 37 tiles
+city-buildings 273444 bytes
+transport-network 57973 bytes
+waterfront 43665 bytes
+Standalone 2087414 bytes • JS 1355202 gzip 488186 • packed 1674879 • 4b47a181f650
+
+> chongqing-streets@1.0.0 check
+> node scripts/check-terrain.mjs && node scripts/check-storage.mjs && node scripts/check-bindings.mjs && node scripts/check-geometry.mjs && node scripts/check-game.mjs && node scripts/check-data.mjs
+
+{
+  "triangles": 195907,
+  "tiles": 85,
+  "renderedIndices": 280852,
+  "roadSamples": 446652,
+  "stairTests": 9231,
+  "supports": 90,
+  "streetObstacles": 13,
+  "problems": []
+}
+Storage checks passed: tile seams, sloped walls, courtyard collisions, bridge strands, GPU release and 1092 routes.
+Vertex-array cache matches Three for 16, 32 and 48 attribute slots.
+Geometry checks passed, including 33280 polygon probes.
+{"drives":182,"jobs":15,"orders":28,"visits":15,"passages":20,"ports":5,"gates":18,"busStops":2}
+Offline HTML verified, 8 embedded packets and 2087414 bytes.
+
+> chongqing-streets@1.0.0 smoke
+> node scripts/smoke-local.mjs
+
+Offline boot, input, garage, orders, cable car, boat, food, keyboard, simulated gamepad, focus, saves and 14 starts OK.
+Driving, sailing and walking { drives: 14, passages: 20, race: true, walks: 15, dishes: 5 }
+
+> chongqing-streets@1.0.0 smoke
+> node scripts/smoke-local.mjs
+
+cab 0 qian { from: '沧白路 37', to: '解放碑商圈 429', hits: 0, walk: 0 }
+cab 0 hongya { from: '洪崖洞 660', to: '朝千路 -326', hits: 0, walk: 0 }
+cab 0 central { from: '八一路 491', to: '新华路 92', hits: 0, walk: 0 }
+cab 0 bay { from: '江北城南大街 677', to: '北滨二路 190', hits: 0, walk: 0 }
+cab 0 south { from: '龙门浩江边 315', to: '南滨路 412', hits: 0, walk: 0 }
+cab 0 arch { from: '峡江路 133', to: '腾龙大道 312', hits: 0, walk: 0 }
+cab 0 east { from: '打铜街 -131', to: '新华路 -184', hits: 0, walk: 0 }
+cab 0 north { from: '北滨二路 1 号点 399', to: '北滨二路 2 号点 527', hits: 0, walk: 0 }
+cab 0 huang { from: '江北城西大街 471', to: '聚贤街 138', hits: 0, walk: 0 }
+cab 0 marina { from: '湖广会馆附近 -1370', to: '长江滨江路 -1134', hits: 0, walk: 0 }
+cab 0 jianggai { from: '溉澜溪站 450', to: '北滨二路 4 号点 -874', hits: 2, walk: 0 }
+cab 0 xinhua { from: '新华路 92', to: '打铜街 131', hits: 0, walk: 0 }
+cab 0 qingyun { from: '聚贤街 138', to: '庆云路 313', hits: 0, walk: 0 }
+cab 0 minzu { from: '民族路 36', to: '沧白路 92', hits: 0, walk: 0 }
+cab 0 14/14 impact frames 2
+
+# ORDERS=1 npm run smoke
+> chongqing-streets@1.0.0 smoke
+> node scripts/smoke-local.mjs
+
+cab 0 14/14 impact frames 2
+cab 1 14/14 impact frames 0
+cab 2 14/14 impact frames 0
+cab 3 14/14 impact frames 2
+cab 4 14/14 impact frames 0
+cab 5 14/14 impact frames 7
+cab 6 14/14 impact frames 1
+bike 0 14/14 impact frames 0
+bike 1 14/14 impact frames 0
+bike 2 14/14 impact frames 0
+bike 3 14/14 impact frames 0
+bike 4 14/14 impact frames 0
+bike 5 14/14 impact frames 0
+bike 6 14/14 impact frames 0
