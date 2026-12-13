@@ -34,20 +34,31 @@ export function districtStyle(x,z){
 const corridorById=new Map(corridorBuildingProfiles.map(p=>[String(p.id),p]));
 import {beneathCable} from './rope-route.js';
 export const waterfrontRecords=new Map();
+function footing(rings,id){
+ const ring=rings[0],n=ring.length,x=ring.reduce((v,p)=>v+p[0]/n,0),z=ring.reduce((v,p)=>v+p[1]/n,0);
+ // The mapped Nanbin tunnel passes below the exhibition centre.
+ const hall=id!=null&&String(id)==='1055574267';
+ const base=Math.max(hall?10.65:0,terrainHeight(x,z));
+ const bottom=hall?Math.max(10.36,base-.12):Math.min(base,...ring.map(p=>terrainHeight(...p)))-.12;
+ return {x,z,base,bottom};
+}
+// No storefront survey, sloping roof, named venue or special footing.
+// The build verifies every reconstructed wall and navigation height.
+export function ordinaryBuilding(seed,heightMeters,style,rings){
+ const {x,z,base,bottom}=footing(rings);
+ return {rings,x,z,base,bottom,top:base+heightMeters*.35,seed,heightMeters,style,detailed:false};
+}
 function record(id,rings,heightMeters,method,source,name,core=false){
  // Four machine-detected footprints conflict with mapped public walkways or roads.
  // They remain in the source survey, without a speculative solid building.
  if(id==='0af85039-616c-4db0-b220-55e1ff3fa63a'||id==='d19e5249-98fd-4c22-af61-8f5a63094102'||
     id==='80fbe16d-e2fe-4076-a911-41e070aa7380'||id==='40938fab-3ac3-42bf-bdb8-ac6489f3382a')return null;
- const ring=rings[0],n=ring.length,x=ring.reduce((v,p)=>v+p[0]/n,0),z=ring.reduce((v,p)=>v+p[1]/n,0);
+ const ring=rings[0],{x,z,base,bottom}=footing(rings,id);
  const corridor=corridorById.get(String(id));
  const height=waterfrontHeightOverrides[id]||{},seed=hashId(id);
  heightMeters=corridor?.heightMeters||height.heightMeters||heightMeters;
  const near=closestWaterfront(x,z),edgeDistance=Math.min(near.distance,...ring.map(p=>closestWaterfront(...p).distance));
  const region=districtStyle(x,z);
- const base=Math.max(String(id)==='1055574267'?10.65:0,terrainHeight(x,z));
- // The mapped Nanbin tunnel passes below the exhibition centre.
- const bottom=String(id)==='1055574267'?Math.max(10.36,base-.12):Math.min(base,...ring.map(p=>terrainHeight(...p)))-.12;
  if(!corridor&&!height.heightMeters&&method?.endsWith('estimate')&&z< -135&&x>95&&x<540){
    const adjusted=beneathCable(id,base,heightMeters);
    if(adjusted!==heightMeters){heightMeters=adjusted;method='cable-clearance-estimate';}

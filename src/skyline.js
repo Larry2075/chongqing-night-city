@@ -206,6 +206,9 @@ function crown(ring,x,z,seed) {
   return {w,rect};
 }
 
+export function skylineTile(p){
+  return Math.floor((p.x+650)/345)+8*Math.floor((p.z+520)/348);
+}
 export function skyline(put,mat) {
   const solid=new THREE.ShaderMaterial({
     side:THREE.DoubleSide,
@@ -236,7 +239,7 @@ export function skyline(put,mat) {
     return b;
   }
   function add(p,hidden=false,paint=null) {
-    const tile=Math.floor((p.x+650)/345)+8*Math.floor((p.z+520)/348);
+    const tile=skylineTile(p);
     const key=tile*2+Number(hidden);
     if(!tiles.has(key))tiles.set(key,{hidden,tile,records:[]});
     tiles.get(key).records.push([p,paint]);
