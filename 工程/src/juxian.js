@@ -253,6 +253,7 @@ export function juxian({put,beam,box,mat,panel,district},shader){
  }
  const g=new T.BufferGeometry(),{center,scale}=gridPosition(g,pos,256);
  g.setAttribute('cut',new T.Int16BufferAttribute(st,3));g.setIndex(idx);
+ pos.length=st.length=idx.length=0;
  const mesh=put(new T.Mesh(g,shader),...center);mesh.scale.setScalar(scale);
  mesh.userData.noMerge=true;
 }

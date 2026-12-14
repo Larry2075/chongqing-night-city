@@ -1,3 +1,6 @@
+import {tiledHouse} from './roof-plan.js';
+import {heritageRoofs} from './heritage-roofs.js';
+import {gridPosition} from './grid-position.js';
 import {packedNormals} from './surface-normals.js';
 import {corridorStreets,waterfrontPlaces,waterfrontHeritageZones} from './site-tables.js';
 import {signMaterial} from './signs.js';
@@ -213,46 +216,15 @@ export function buildWaterfront({put,mat,tex,scene,district}){
    }
   }
  }
+ const roofs=heritageRoofs({put,district});
  function roof(faces,p){
   if(p.roofProfile)return;
+  if(tiledHouse(p)){roofs.add(p);frontageStats.roofs++;return;}
   for(const f of faces){
    f.box(f.width+.03,.17,.11,palette.stone,0,p.top+.08,0);
    if((p.style===4||p.style===3)&&f.width>3)f.box(f.width,.025,.025,palette.gold,0,p.top+.015,.08);
   }
-  if(p.roof==='pitched'||(p.historical&&p.style!==4&&p.heightMeters<22)){
-   for(const f of faces){
-    if(f.width<1.0)continue;
-    // The projecting eave remains legible from below, even on an irregular footprint.
-    f.box(f.width+.20,.09,.61,palette.tile,0,p.top+.12,.18);
-    f.box(f.width+.19,.075,.06,palette.wood,0,p.top+.055,.50);
-    for(let x=-f.width/2;x<f.width/2;x+=.18)f.box(.025,.045,.62,palette.metal,x,p.top+.173,.18);
-    for(const side of [-1,1])f.box(.20,.17,.64,palette.tile,side*f.width*.5,p.top+.20,.18);
-    if(p.style===3){
-     f.box(f.width,.025,.035,palette.gold,0,p.top+.04,.53);
-     const cols=Math.max(1,Math.round(f.width/1.4));
-     for(let i=0;i<=cols;i++)f.box(.055,p.top-p.base,.075,palette.wood,-f.width/2+i*f.width/cols,(p.base+p.top)/2,.045);
-     for(let y=p.base+1.1;y<p.top;y+=1.1)f.box(f.width,.065,.075,palette.wood,0,y,.045);
-    }
-   }
-   const f=faces.reduce((a,b)=>a.width>b.width?a:b),coords=p.rings[0].map(([x,z])=>[(x-p.x)*f.nz-(z-p.z)*f.nx,(x-p.x)*f.nx+(z-p.z)*f.nz]);
-   const xs=coords.map(p=>p[0]),zs=coords.map(p=>p[1]);let w=(Math.max(...xs)-Math.min(...xs))*.88,d=(Math.max(...zs)-Math.min(...zs))*.88;
-   const cx=(Math.max(...xs)+Math.min(...xs))/2,cz=(Math.max(...zs)+Math.min(...zs))/2;
-   const cxw=p.x+f.nz*cx+f.nx*cz,czw=p.z-f.nx*cx+f.nz*cz;
-   const point=(a,b)=>[cxw+f.nz*a+f.nx*b,czw-f.nx*a+f.nz*b];
-   for(let i=0;i<8;i++){if([[-w/2,-d/2],[-w/2,d/2],[w/2,-d/2],[w/2,d/2]].every(v=>inside(p.rings[0],...point(...v))))break;w*=.84;d*=.84;}
-   if(w<1||d<1)return;
-   const rise=Math.min(1.9,d*.20),y=p.top+.14;
-   for(const side of [-1,1]){
-    const ps=[[-w/2,y,side*d/2],[w/2,y,side*d/2],[w/2,y+rise,0],[-w/2,y+rise,0]].map(([a,b,c])=>{const [x,z]=point(a,c);return [x,b,z]});
-    quad(ps,[[0,0],[1,0],[1,1],[0,1]],palette.tile,p.x,p.z);
-    for(let t=-w/2;t<=w/2;t+=.19){
-     const [x,z]=point(t,side*d/4);cube(.025,Math.hypot(d/2,rise),.025,palette.metal,x,y+rise/2+.02,z,f.yaw,side*Math.atan2(d/2,rise));
-    }
-   }
-   const [rx,rz]=point(0,0);cube(w+.15,.10,.14,palette.tile,rx,y+rise,rz,f.yaw);
-   for(const side of [-1,1]){const [x,z]=point(0,side*d/2);cube(w+.15,.09,.10,palette.wood,x,y,z,f.yaw);}
-   district.polygon(p.rings,p.top,p.top+rise+.3);frontageStats.roofs++;
-  }else if(p.heightMeters<50&&p.edgeDistance<45){
+  if(p.heightMeters<50&&p.edgeDistance<45){
    // Roof equipment stays inside the footprint, away from the parapet.
    const x=p.x,z=p.z;if(![[-.7,-.5],[.7,.5]].every(([dx,dz])=>inside(p.rings[0],x+dx,z+dz)))return;
    cube(1.1,.45,.75,palette.metal,x,p.top+.23,z);
@@ -263,9 +235,11 @@ export function buildWaterfront({put,mat,tex,scene,district}){
  const corridorFront=makeCorridorFrontages({palette,sign,quad,frontageStats,district});
  const profiles=[...waterfrontRecords.values(),...coreWaterfrontRecords];
  for(const p of profiles){
-  if(!p.detailed||alleyBuildings[p.id]||p.id===412612156)continue;
+  if(p.id==='r9817953:1'||p.id==='r9817953:0')continue;
+  if(!p.detailed||alleyBuildings[p.id]||[412612156,809713447,1314075403,966988452].includes(p.id))continue;
   const faces=buildingFaces(p);if(!faces.length)continue;
   frontageStats.buildings++;roof(faces,p);
+  if(p.zone==='huguang'||p.zone==='riverpark')continue;
   if(p.corridor)frontageStats.corridorBuildings++;
   for(const f of faces){
    const walk=closestWaterfront(f.x,f.z),near=streetNear(f.x,f.z,walk);
@@ -280,6 +254,7 @@ export function buildWaterfront({put,mat,tex,scene,district}){
    groundFront(f,p,{...walk,street:near.name});frontageStats.faces++;
   }
  }
+ roofs.finish();
  // Small, correctly named public wayfinding is separate from inferred shop types.
  const placeNames=waterfrontPlaces.filter(p=>p.kind==='street'||p.kind==='public-sign');
  for(const p of placeNames){
@@ -316,17 +291,28 @@ export function buildWaterfront({put,mat,tex,scene,district}){
    c.fillText(title,256,small?49:65,470);
    if(small){c.font='22px "PingFang SC",sans-serif';c.fillText(small,256,99,465);}
  },[1,1],{count:signRows.length,plain:true});
+ // All sign coordinates are integer multiples of a texel or atlas row.
+ // Move their scale to the texture matrix. Use the same world grid on
+ // adjacent sections of pavement so the joints stay closed.
+ signMat.map.repeat.set(1/1024,1/atlasRows);
  for(const g of quads.values()){
-  if(g.m===signMat)for(let i=1;i<g.uv.length;i+=2)g.uv[i]=1+g.uv[i]*128/atlasH;
   const geometry=new THREE.BufferGeometry();
-  geometry.setAttribute('position',new THREE.Float32BufferAttribute(g.p,3));
+  const {center,scale}=gridPosition(geometry,g.p,256);
   if(g.index){
-    geometry.setAttribute('uv',new THREE.Float32BufferAttribute(g.uv,2));
+    if(g.m===signMat){
+      const uv=new Uint16Array(g.uv.length);
+      for(let i=0;i<uv.length;i+=2){
+        uv[i]=g.uv[i]*1024;uv[i+1]=atlasRows+g.uv[i+1];
+      }
+      geometry.setAttribute('uv',new THREE.BufferAttribute(uv,2));
+    }else geometry.setAttribute('uv',new THREE.Float32BufferAttribute(g.uv,2));
     geometry.setIndex(g.index);
-  }else{
-    packedNormals(geometry);
-  }
-  const mesh=put(new THREE.Mesh(geometry,g.m),0,0,0);mesh.userData.noMerge=true;mesh.userData.hideInIllustration=g.hidden;geometry.computeBoundingSphere();detailMeshes.push({mesh,center:geometry.boundingSphere.center.clone(),radius:geometry.boundingSphere.radius,hidden:g.hidden,range:g.m===paving?300:140});
+  }else packedNormals(geometry);
+  const mesh=put(new THREE.Mesh(geometry,g.m),...center);
+  mesh.scale.setScalar(scale);mesh.userData.noMerge=true;mesh.userData.hideInIllustration=g.hidden;
+  geometry.computeBoundingSphere();const sphere=geometry.boundingSphere;
+  detailMeshes.push({mesh,center:sphere.center.clone().multiplyScalar(scale).add(mesh.position),
+    radius:sphere.radius*scale,hidden:g.hidden,range:g.m===paving?300:140});
  }
  flush(put,(mesh,center,radius,counts)=>{
    const hide=hidden(center.x,center.z);

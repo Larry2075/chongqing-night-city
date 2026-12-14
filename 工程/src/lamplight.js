@@ -1,3 +1,4 @@
+import {shoal} from './foreshore.js';
 import {sunlight,day,gold} from './sun.js';
 import * as T from 'three';
 
@@ -56,7 +57,7 @@ export function lampHalos(){
 
 // A tide-marked stone skirt follows the original surveyed shore, interpolating
 // sill height with the corresponding DEM vertices. No extra ground polygons.
-export function retainingWall(put,ring,height){
+export function retainingWall(put,ring,height,park){
   const p=[],uv=[],index=[],markers=[],markerColors=[];
   const area=ring.reduce((a,[x,z],i)=>a+x*ring[(i+1)%ring.length][1]-z*ring[(i+1)%ring.length][0],0);
   let arc=0;
@@ -64,6 +65,13 @@ export function retainingWall(put,ring,height){
     const [x,z]=ring[i],[u,v]=ring[(i+1)%ring.length];
     const a=height(x,z),b=height(u,v),length=Math.hypot(x-u,z-v),k=p.length/3;
     if(length<.0001||(x===u&&(x===-650||x===1100))||(z===v&&(z===-520||z===1450)))continue;
+    // The flood beach at the tip has a measured sloping edge. A second
+    // vertical wall here cuts a straight line across the shoals.
+    if(x>289&&x<354&&z>209&&u>289&&u<360&&v>177)continue;
+    if(park&&shoal((x+u)*.5,(z+v)*.5)>.03){
+      arc+=length;
+      continue;
+    }
     p.push(x,-.8,z,u,-.8,v,u,b,v,x,a,z);
     uv.push(arc,a,arc+length,b,arc+length,b,arc,a);
     index.push(k,k+1,k+2,k,k+2,k+3);

@@ -1,6 +1,9 @@
 import * as T from 'three';
-import {riverwalks,qiansimenStepSegments} from './river-route.js';
-import {terrainHeight,nearestWalk,bankDistance,inside,geo} from './geography.js';
+import {riverwalks,qiansimenStepSegments,qianStages} from './river-route.js';
+import {onParkWay} from './park-grid.js';
+import {nearestWalk,bankDistance,inside,geo} from './geography.js';
+import {coreHeight} from '../data/site-survey.js';
+import {railDrop} from './twin-plan.js';
 import {streetTrees} from './plantings.js';
 import {seats,embankment} from './quay.js';
 
@@ -17,7 +20,8 @@ function knot(i){
  }
  const [a,b]=normal(Math.max(1,i)),[c,d]=normal(Math.min(i+1,path.length-1));
  const f=1/Math.max(1+a*c+b*d,.57);
- const w=i<6?.486:i<25?.549:i<28?.82:i<=34?1.461:i<39?.882:.613;
+ const at=j=>j<6?.486:j<25?.549:j<28?.82:j<=34?1.461:j<39?.882:.613;
+ const {station}=qianStages[i],s=Math.floor(station),w=mix(at(s),at(s+1),station-s);
  return {x,y,z,nx:(a+c)*f,nz:(b+d)*f,w};
 }
 export function riverTrail({put,box,beam,mat,district}){
@@ -28,8 +32,9 @@ export function riverTrail({put,box,beam,mat,district}){
  let seed=33171;
  const rnd=()=>((seed=seed*48271%2147483647)/2147483647);
  let distance=0;
- for(let i=1;i<path.length;i++){
-   const a=nodes[i-1],b=nodes[i],dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z;
+ for(let j=1;j<path.length;j++){
+   const {id:i,open}=qianStages[j];
+   const a=nodes[j-1],b=nodes[j],dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z;
    const run=Math.hypot(dx,dz),theta=Math.atan2(dx,dz);
    const width=t=>mix(a.w,b.w,t);
    const loc=(t,side,height=0,offset=0)=>{
@@ -46,9 +51,11 @@ export function riverTrail({put,box,beam,mat,district}){
      }
      if(join)idx.push(k-2,k-1,k,k,k-1,k+1);
    }
-   const n=qiansimenStepSegments.has(i)?Math.max(1,Math.ceil(Math.abs(dy)/.061)):1;
+   const n=qiansimenStepSegments.has(j)?Math.max(1,Math.ceil(Math.abs(dy)/.061)):1;
    if(n>1){
      for(let j=0;j<n;j++){
+       const t=j/n,u=(j+1)/n;
+       district.treads.face(loc(t,-1),loc(u,-1),loc(u,1),loc(t,1),a.y+dy*(t+u)*.5);
        strip(j/n,dy/(2*n),j);
        strip((j+1)/n,-dy/(2*n),true);
      }
@@ -63,21 +70,31 @@ export function riverTrail({put,box,beam,mat,district}){
      }
      idx.push(k,k+1,k+2,k+2,k+1,k+3);
      const rail=(t,h=0,off=.057)=>loc(t,side,h,off);
-     for(const [h,g,m] of [[-.143,.072,stone],[.034,.062,cap],[.123,.017,fence],[.209,.016,fence],[.281,.016,fence],[.364,.036,wood]]){
+     beam(rail(0,-.143),rail(1,-.143),.072,stone);
+     if(side>0&&open)continue;
+     const stop=side>0&&qianStages[j+1]?.open;
+     for(const [h,g,m] of [[.034,.062,cap],[.123,.017,fence],[.209,.016,fence],[.281,.016,fence],[.364,.036,wood]]){
        beam(rail(0,h),rail(1,h),g,m);
      }
      const l=Math.max(1,Math.ceil((run+Math.abs(b.w-a.w))/.78));
-     for(let j=0;j<l;j++){
-       const t=j/l;
+     for(let k=0;k<l+(stop?1:0);k++){
+       const t=k/l;
        box(.032,.348,.042,iron,...rail(t,.191),theta);
        box(.046,.048,.063,brass,...rail(t,.309),theta);
      }
      const [,ya]=rail(0),[,yb]=rail(1);
-     if(i>1&&i<path.length-1){
-       const wall=[rail(0,0,.018),rail(0,0,.057),rail(1,0,.057),rail(1,0,.018)];
-       district.polygon([wall.map(([x,,z])=>[x,z])],Math.min(ya,yb)-.065,Math.max(ya,yb)+.52);
+     if(i>1&&j<path.length-1){
+       // A bounding box covering the entire sloping handrail used to
+       // reach through the motor ramp passing over its lower end.
+       const pieces=Math.max(1,Math.ceil(Math.abs(yb-ya)/.39));
+       for(let k=0;k<pieces;k++){
+         const u=k/pieces,v=(k+1)/pieces;
+         const wall=[rail(u,0,.018),rail(u,0,.057),rail(v,0,.057),rail(v,0,.018)];
+         const low=Math.min(wall[0][1],wall[2][1]),high=Math.max(wall[0][1],wall[2][1]);
+         district.polygon([wall.map(([x,,z])=>[x,z])],low-.065,high+.52);
+       }
      }
-     if(i===path.length-1)box(.032,.373,.042,iron,...rail(1,.185),theta);
+     if(j===path.length-1)box(.032,.373,.042,iron,...rail(1,.185),theta);
      for(let d=Math.floor((distance+3.6)/7.2)*7.2+3.6;d<distance+run;d+=7.2){
        const t=(d-distance)/run;
        if(i<6||(Math.floor(d/7.2)%2?1:-1)!==side)continue;
@@ -109,19 +126,26 @@ export function riverTrail({put,box,beam,mat,district}){
      const [x,y,z]=loc(t,0);
      if(i<3&&t<.41||i===13&&z>244.15)continue;
      const w=width(t);
-     const ground=terrainHeight(x,z);
+     const ground=district.soil.height(x,z)??-.729;
      if(y-ground<.249)continue;
      box(w*1.9,.13,.229,stone,x,y-base-.049,z,theta);
      for(const side of w>.7?[-1,1]:[0]){
        const d=w*.632*side;
        const px=x+dz/run*d,pz=z-dx/run*d;
-       const floor=terrainHeight(px,pz)-.22;
+       // The return crosses the roof of the metro entrance. Rest
+       // the short pier on it, never drive a post into a track.
+       const floor=i===5&&Math.abs(t-.5)<.231?coreHeight(27.25)-railDrop+2.098:
+           (district.soil.height(px,pz)??-.729)-.22;
        const h=y-floor-base;
        if(h<.17)continue;
        box(.19,h,.196,stone,px,floor+h*.5,pz,theta);
        box(.33,.25,.34,cap,px,floor+.247,pz,theta);
        district.block(px,pz,.164,.164,floor,y-base);
      }
+   }
+   if(i===5){
+     // Span the two galleries between the short transverse bearings.
+     for(const sign of [-1,1])beam(loc(0,sign,-.262,.175),loc(1,sign,-.262,.175),.157,stone);
    }
    if(i>=10&&i<=13){
      for(const sign of [-1,1]){
@@ -166,11 +190,12 @@ export function riverTrail({put,box,beam,mat,district}){
        const t=s/run,off=d*(2.03+rnd()*(d===-1?9.92:4.21));
        const x=a.x+t*dx+off*dz/run,z=a.z+t*dz-off*dx/run;
        if(!inside(geo.lands.jiangbei,x,z)||bankDistance(x,z)<.822||z>242||nearestWalk(x,z).distance<1.936)continue;
-       const y=terrainHeight(x,z);
+       const y=district.soil.height(x,z);
+       if(!(y>.23)||onParkWay(x,z,.79))continue;
        const tree=d<0&&rnd()>.74,wide=tree?1.17+rnd()*.926:.239+rnd()*.692;
        if(d===1&&rnd()<.357)continue;
        const h=tree?1.619+wide*.78:wide*.354;
-       streetTrees.push({x,y:y+h,z,rx:wide,ry:wide*(tree?.931:.637),rz:wide*.821});
+       if(!streetTrees.push({x,y:y+h,z,rx:wide,ry:wide*(tree?.931:.637),rz:wide*.821}))continue;
        if(tree){
          const z2=z+rnd()*.21;
          beam([x,y-.311,z],[x,y+h,z2],.107,bark);

@@ -348,6 +348,16 @@ export function buildBike(builder,material,canvas){
  dash.panel.position.set(0,1.195,.447);
  fork.add(head,front,hands,dash.panel,t.mesh(material));
  frame.add(body,back,cap,fork,stand);
+ // Rolling under braking, lean and steering must leave the rubber on
+ // the ground. Project the rounded tread section onto the road normal
+ // in each hub's own frame. The fork and rear spring take up the motion.
+ const up=new T.Vector3(),inverse=new T.Quaternion();
+ function spring(wheel,offset,ride,scale){
+   const lateral=abs(up.x)*scale,radial=Math.hypot(up.y,up.z);
+   const reach=Math.max(R*radial,.312*radial+.044*lateral,.298*radial+.075*lateral);
+   const y=(reach+ride-offset-up.z*wheel.position.z)/up.y;
+   wheel.position.y=Math.min(R+.112,Math.max(R-.103,y));
+ }
  function move(m,occupied,time,inside,actor,parcel){
    const tilt=occupied?m.roll:.117;
    frame.rotation.set(-.617*m.lean,0,tilt,'ZXY');
@@ -355,6 +365,11 @@ export function buildBike(builder,material,canvas){
    const steerAngle=occupied?m.steer*.51/(1+.0108*m.speed*m.speed):.24;
    fork.quaternion.setFromAxisAngle(rake,steerAngle);
    fork.position.copy(pivot).applyQuaternion(fork.quaternion).negate().add(pivot);
+   up.set(0,1,0).applyQuaternion(inverse.copy(frame.quaternion).invert());
+   spring(back,frame.position.y,m.wheels[0],1);
+   const offset=frame.position.y+fork.position.dot(up);
+   up.applyQuaternion(inverse.copy(fork.quaternion).invert());
+   spring(front,offset,m.wheels[1],.824);
    front.rotation.x=back.rotation.x=m.spin;
    stand.visible=!occupied;
    cap.visible=occupied&&!inside;hands.visible=occupied;

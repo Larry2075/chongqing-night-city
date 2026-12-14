@@ -118,7 +118,7 @@ vec3 water(vec3 p,vec3 ray,float dist){
  // The reflected horizon is at the vertically flipped screen position for
  // both the centred flight lens and the off-axis introductory camera.
  vec2 st=vec2(uv0.x,1.-uv0.y);
- float spread=mix(1.,.64,farRiver);
+ float spread=mix(1.,.64,farRiver)*(p.y>1.?.164:1.);
  vec2 centre=st+spread*vec2(.008*vx,.081*slope-.011);
  float jitter=hash12(floor(uv0/px))-.5;
  float glint=smoothstep(.43,.8,mix(curl,chop,mid*.62));
@@ -145,7 +145,7 @@ vec3 water(vec3 p,vec3 ray,float dist){
  float shear=axis-q.x+5.*(swell-.46)+3.*(curl-.5);
  float width=4.+reach*.178;
  float clear=smoothstep(-width,width,shear)*(1.-smoothstep(340.,556.,q.y));
- clear*=smoothstep(-229.,-44.,q.y);
+ clear=p.y>1.?.921:clear*smoothstep(-229.,-44.,q.y);
  if(day>.5){
    vec3 jade=vec3(.026,.136,.125),tan=vec3(.208,.178,.107);
    vec3 base=mix(tan,jade,clear)*(.711+.404*swell);
@@ -153,6 +153,10 @@ vec3 water(vec3 p,vec3 ray,float dist){
    vec3 d=reflect(ray,v);
    float highlight=pow(max(0.,dot(d,sun)),187.);
    float fres=.076+.86*glancing;
+   if(p.y>1.){
+      base=mix(vec3(.019,.072,.051),vec3(.057,.186,.124),swell);
+      fres=.373+.559*glancing;
+   }
    vec3 c=mix(base,mix(airColor(d)*.59,light*.56,edge),fres);
    c+=glint*vec3(.046,.046,.037)+sunColor()*highlight*2.8;
    c+=foam(q,phase,chop)*1.46;

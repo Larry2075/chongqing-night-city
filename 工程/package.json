@@ -5,8 +5,9 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/build-local.mjs",
-    "check": "node scripts/check-terrain.mjs && node scripts/check-storage.mjs && node scripts/check-bindings.mjs && node scripts/check-geometry.mjs && node scripts/check-game.mjs && node scripts/check-data.mjs",
-    "mesh": "node scripts/refine-terrain.mjs",
+    "check": "node scripts/check-terrain.mjs && node scripts/check-bridges.mjs && node scripts/check-ring.mjs && node scripts/check-passage.mjs && node scripts/check-rail.mjs && node scripts/fit-plinths.mjs --check && node scripts/seat-plan.mjs --check && node scripts/check-storage.mjs && node scripts/check-bindings.mjs && node scripts/check-geometry.mjs && node scripts/check-housing.mjs && node scripts/check-game.mjs && node scripts/check-data.mjs && node scripts/check-budget.mjs",
+    "size": "node scripts/check-budget.mjs",
+    "mesh": "node scripts/fit-flyovers.mjs && node scripts/refine-terrain.mjs && node scripts/seat-plan.mjs && node scripts/fit-plinths.mjs",
     "smoke": "node scripts/smoke-local.mjs",
     "profile": "node scripts/profile-local.mjs"
   },

@@ -4,7 +4,9 @@ import {lowTerrace} from './nanbin-bank.js';
 import {centralRelief} from './central-grade.js';
 import {lineIndex} from './spatial.js';
 import {xinhuaSlope} from './rope-route.js';
-import {streetBench} from './scenic-roads.js';
+import {embankmentCut} from './tidal-plan.js';
+import {bankGrade} from './foreshore.js';
+import {routes as motorways,streetBench} from './scenic-roads.js';
 import { levels,UNIT } from '../data/site-survey.js';
 import { geography as geo } from '../data/geography.js';
 import * as relief from '../data/relief.js';
@@ -43,7 +45,7 @@ function segmentGrid(paths,maximum,shore=false) {
    const x=a[0],z=a.at(-1),u=b[0],v=b.at(-1),dx=u-x,dz=v-z;
    if(shore&&((dx===0&&(x===-650||x===1100))||(dz===0&&(z===-520||z===1450))))continue;
    if(!dx&&!dz)continue;
-   const seg={elevated:path===riverwalks.qiansimenLanding,x,z,dx,dz,y:a[1],dy:b[1]-a[1],inv:1/(dx*dx+dz*dz)};
+   const seg={elevated:path===riverwalks.qiansimenLanding||path===riverwalks.eastSouthAccess,x,z,dx,dz,y:a[1],dy:b[1]-a[1],inv:1/(dx*dx+dz*dz)};
    segments.push(seg);
  }
  return {segments,...lineIndex(segments,maximum)};
@@ -134,6 +136,7 @@ export function terrainHeight(x,z) {
      h=lerp(h,Math.max(h,jiabinGrade(x)-.095+k),w);
    }
  }
+ h=bankGrade(x,z,h,d,motorways.north);
  const near=nearestWalk(x,z,true);
  if(near&&near.distance<6.7){
    const walk=(Number.isFinite(near.cutHeight)?near.cutHeight:near.height)-.06;
@@ -147,9 +150,9 @@ export function terrainHeight(x,z) {
    const decks=Math.max(overlook(224,135),overlook(330,192));
    h=lerp(h,Math.min(h,levels.riverwalk-.09),decks);
    const landing=rise(5,2.3,Math.abs(x-290))*rise(226,222,z);
-   const step=lerp(3.5,1.36,clamp((z-192)/30,0,1))-.07;
-   if(z>=188)h=lerp(h,Math.min(h,step),landing*rise(188,192,z));
+   const step=lerp(3.5,1.36,clamp((z-202.25)/19.75,0,1))-.07;
+   if(z>=198)h=lerp(h,Math.min(h,step),landing*rise(198,202.25,z));
  }
- return lowTerrace(x,z,linjiangBench(x,z,h),d);
+ return embankmentCut(x,z,lowTerrace(x,z,linjiangBench(x,z,h),d));
 }
 export const coreGround=terrainHeight;

@@ -20,7 +20,7 @@ export function glReport(){
    if([gl.RED,gl.R8,gl.R8UI,gl.ALPHA,gl.LUMINANCE,gl.R8I].includes(id))return 1;
    if([gl.RG,gl.RG8,gl.R16F,gl.R16UI,gl.DEPTH_COMPONENT16,gl.RGBA4,gl.RGB565,gl.RGB5_A1].includes(id))return 2;
    if([gl.RGB,gl.RGB8,gl.SRGB8].includes(id))return 3;
-   if([gl.RGBA16F,gl.RGBA16UI,gl.RG32F,gl.DEPTH32F_STENCIL8].includes(id))return 8;
+   if([gl.RGBA16F,gl.RGBA16UI,gl.RGBA16I,gl.RG32F,gl.DEPTH32F_STENCIL8].includes(id))return 8;
    if([gl.RGBA32F,gl.RGBA32UI].includes(id))return 16;
    return 4;
  }

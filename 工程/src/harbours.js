@@ -66,3 +66,25 @@ export function shoreDistance(p,x,z){
  const dx=x-p.cx,dz=z-p.cz;
  return Math.hypot(Math.max(0,Math.abs(dx*p.nz-dz*p.nx)-p.span),dx*p.nx+dz*p.nz-p.depth);
 }
+
+// Include the landward stair and upper landing. Stems can grow up through
+// a stair even when the planter itself is well below the footway.
+let approaches;
+export function pierClear(x,z,r){
+ if(!approaches)approaches=ports.map(p=>{
+   const path=p.i===1?p.trail.slice(0,4).concat(p.flight):p.i===3?[p.trail[0],...p.flight]:p.flight;
+   const xs=path.map(v=>v.x),zs=path.map(v=>v.z);
+   return {path,x0:Math.min(...xs),x1:Math.max(...xs),z0:Math.min(...zs),z1:Math.max(...zs)};
+ });
+ const w=.984+1.12*r;
+ for(let i=0;i<approaches.length;i++){
+   const {path,x0,x1,z0,z1}=approaches[i];
+   if(x+w<x0||x-w>x1||z+w<z0||z-w>z1)continue;
+   for(let j=1;j<path.length;j++){
+     const a=path[j-1],b=path[j],u=x-a.x,v=z-a.z,dx=b.x-a.x,dz=b.z-a.z;
+     const k=Math.max(0,Math.min(1,(u*dx+v*dz)/(dx*dx+dz*dz)));
+     if((u-dx*k)**2+(v-dz*k)**2<w*w)return false;
+   }
+ }
+ return true;
+}

@@ -1,7 +1,10 @@
+import {inside} from './geography.js';
+import {apartmentZone,gardenHouse} from './jiangbei-homes.js';
 import {sunlight,day,gold} from './sun.js';
 import {buildingPlot} from './city-map.js';
 import {glazing,urbanGlass} from './glazing.js';
-import {Walls,facadeVertex} from './facade-quads.js';
+import {outlineBook,surveyCode,roofsFromSurvey} from './outline-book.js';
+import {Walls,facadeVertex,quad} from './facade-quads.js';
 import {releaseScratch} from './scratch.js';
 import {gridPosition} from './grid-position.js';
 import * as THREE from 'three';
@@ -44,6 +47,7 @@ const facade = new THREE.ShaderMaterial({
         gl_FragColor=vec4(stone,1.);return;
       }
       float seed=info.x, type=info.y, floors=info.z, width=info.w;
+      bool shop=type>=10.;bool domestic=type>=8.;if(domestic)type-=shop?10.:8.;
       bool terracotta=type==7.;
       if(terracotta)type=1.;
       float id=fract(seed*.61803399), scheme=fract(seed*.3517);
@@ -160,6 +164,16 @@ const facade = new THREE.ShaderMaterial({
       c+=accent*office*step(.72,id)*smoothstep(.18,.74,group)*.052*plant;
       c+=mix(vec3(.58,.231,.069),silver,id)*tall*step(.61,id)*.074*smoothstep(.6,1.,up)*fins;
       c+=mix(vec3(.047,.021,.008),vec3(.009,.042,.053),scheme)*max(0.,1.-bay.y*.19)*(.36+.66*plane);
+      if(domestic){
+        float frame=band(abs(f.x-.5)-ww,.012,fw.x)+band(abs(f.y-.523)-wh,.011,fw.y);
+        c*=1.-detail*.32*min(1.,frame);
+        float door=shop?1.-step(1.,bay.y):0.;
+        float open=step(.51,group);
+        c*=1.-detail*door*(1.-open)*.68;
+        c+=door*mix(vec3(.095,.037,.014),vec3(.018,.047,.069),id)*band(f.y-.839,.07,fw.y);
+        c+=door*open*vec3(.67,.34,.143)*band(f.y-.751,.017,fw.y);
+        c+=detail*door*(1.-open)*vec3(.013,.012,.011)*band(fract(f.y*26.)-.5,.193,fw.y*26.);
+      }
       c*=mix(.76,1.07,smoothstep(.0,.67,up));
       gl_FragColor=vec4(max(c,vec3(.001)),1.);
     }`
@@ -209,12 +223,12 @@ class Deck {
   triangle(a,b,c){
     this.indices[this.length++]=a;this.indices[this.length++]=b;this.indices[this.length++]=c;
   }
-  foundation(ring,base,bottom){
+  foundation(ring,base,bottom,steps){
     const start=this.count;
     this.reserve(2*ring.length,6*ring.length);
     for(let i=0;i<ring.length;i++){
       const a=ring[i],j=start+2*i,k=start+2*((i+1)%ring.length);
-      this.vertex(a[0],bottom,a[1]);this.vertex(a[0],base,a[1]);
+      this.vertex(a[0],steps?steps[i]*.01:bottom,a[1]);this.vertex(a[0],base,a[1]);
       this.triangle(j,k,k+1);this.triangle(j,k+1,j+1);
     }
   }
@@ -278,34 +292,70 @@ function family(p,seed) {
 
 // The central machinery core stays inside the surveyed polygon and under
 // the original highest point. Skip courtyards and thin/concave footprint edges.
-function crown(ring,x,z,seed) {
+function crown(ring,x,z,seed,apartment=false) {
   let radius=Infinity,angle=0,longest=0;
   for(let i=0;i<ring.length;i++){
     const a=ring[i],b=ring[(i+1)%ring.length],dx=b[0]-a[0],dz=b[1]-a[1];
     const len=Math.hypot(dx,dz);if(len<.01)continue;
     const dist=(dx*(z-a[1])-dz*(x-a[0]))/len;
-    if(dist>-.98)return null;
-    radius=Math.min(radius,-dist);
+    if(!apartment){
+      if(dist>-.98)return null;
+      radius=Math.min(radius,-dist);
+    }
     if(len>longest){longest=len;angle=Math.atan2(dz,dx);}
   }
   if(!longest)return null;
+  // These slab towers often have a re-entrant stair core. A clearance
+  // disk stays inside the actual polygon even when a straight supporting
+  // line passes through it. Check a small grid only on the two parcels.
+  if(apartment){
+    let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity;
+    for(const [u,v] of ring){
+      x0=Math.min(x0,u);x1=Math.max(x1,u);z0=Math.min(z0,v);z1=Math.max(z1,v);
+    }
+    radius=0;
+    for(let i=1;i<12;i++)for(let j=1;j<12;j++){
+      const a=x0+(x1-x0)*i/12,b=z0+(z1-z0)*j/12;
+      if(!inside(ring,a,b))continue;
+      let d=Infinity;
+      for(let m=0;m<ring.length;m++){
+        const [u,v]=ring[m],[U,V]=ring[(m+1)%ring.length],s=U-u,t=V-v;
+        const f=Math.max(0,Math.min(1,((a-u)*s+(b-v)*t)/Math.max(1e-8,s*s+t*t)));
+        d=Math.min(d,(a-u-s*f)**2+(b-v-t*f)**2);
+      }
+      if(d>radius){radius=d;x=a;z=b;}
+    }
+    radius=Math.sqrt(radius);
+    if(radius<.98)return null;
+  }
   const u=Math.cos(angle),v=Math.sin(angle);
-  function rect(w,d,shift=0){
-    return [[-1,-1],[-1,1],[1,1],[1,-1]].map(([a,b])=>[x+u*(w*a+shift)-v*d*b,z+v*(w*a+shift)+u*d*b]);
+  const point=(a,b)=>[x+u*a-v*b,z+v*a+u*b];
+  function rect(w,d,a=0,b=0){
+    return [point(a-w,b-d),point(a-w,b+d),point(a+w,b+d),point(a+w,b-d)];
   }
   const w=Math.min(radius*(.56+.043*(seed%6)),5.3);
-  return {w,rect};
+  return {w,rect,point};
 }
 
 export function skylineTile(p){
   return Math.floor((p.x+650)/345)+8*Math.floor((p.z+520)/348);
 }
-export function skyline(put,mat) {
+export function skyline(put,mat,housing=false) {
   const solid=new THREE.ShaderMaterial({
     side:THREE.DoubleSide,
-    uniforms:{day},vertexShader:`varying vec3 p;void main(){
-      p=(modelMatrix*vec4(position,1.)).xyz;
-      gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+    uniforms:{day},vertexShader:`
+#ifdef CORNER_BOOK
+    ${surveyCode}
+    ${roofsFromSurvey}
+#endif
+    varying vec3 p;void main(){
+#ifdef CORNER_BOOK
+      vec3 at=roofPoint();
+#else
+      vec3 at=position;
+#endif
+      p=(modelMatrix*vec4(at,1.)).xyz;
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(at,1.);
     }`,
     fragmentShader:`uniform float day;varying vec3 p;void main(){
       vec3 n=normalize(cross(dFdx(p),dFdy(p)));
@@ -319,9 +369,24 @@ export function skyline(put,mat) {
       vec3 c=vec3(.010,.016,.025)*light+vec3(.003,.008,.012)*sheen;
       if(day>.5)c=mix(vec3(.272,.257,.228),vec3(.139,.156,.164),step(.5,n.y))*(.87+.14*light)+sheen*.042;
       c*=1.-.33*max(seam.x,seam.y);
+      if(n.y>.94){
+        // Per-roof mineral tint, expansion joints, rain patches and
+        // maintenance strips. Filter out narrow channels at distance.
+        float lot=fract(floor(p.y*4.+.065)*.618034);
+        vec2 r=mat2(.186,-.069,.069,.186)*p.xz+lot*.63;
+        vec2 df=max(fwidth(r),.001);
+        vec2 edge=abs(fract(r)-.5);
+        vec2 join=(1.-smoothstep(vec2(.0),.009+df,.5-edge))*(1.-smoothstep(.045,.43,df));
+        vec2 s=floor(r)+lot;
+        float patina=fract(83.83*fract(dot(s,vec2(.0772,.1053)))*fract(dot(s.yx,vec2(.1357,.0612))));
+        float grit=(patina-.5)*(1.-smoothstep(.039,.352,max(df.x,df.y)));
+        c*=mix(vec3(.782,.817,.872),vec3(1.653,1.462,1.201),lot)*(.923+.414*grit);
+        c*=1.-.29*max(join.x,join.y);
+      }
       gl_FragColor=vec4(c,1.);
     }`
   });
+  const book=outlineBook(put,facade,solid,quad),caps=new Deck(solid,put);
   const batches=new Map(),tiles=new Map(),deck=new Deck(solid,put);
   function get(m,hidden,tile) {
     const key=m.uuid+'|'+Number(hidden)+'|'+tile;
@@ -339,22 +404,33 @@ export function skyline(put,mat) {
     const wall=get(paint?.material??facade,hidden,tile);
     if(deck.count>56000)deck.flush();
     const seed=Math.imul(p.seed^((p.seed<<13)>>>0),0x9e3779b1)>>>24;
-    const type=family(p,seed);
-    const kit=!paint&&(!p.detailed||p.core)&&rings.length===1&&p.heightMeters>32&&seed%8!==0
-      ? crown(ring,x,z,seed) : null;
+    const apartment=housing&&!paint&&!p.core&&!p.roofProfile&&p.heightMeters>30&&apartmentZone(x,z);
+    const type=apartment?1:family(p,seed);
+    const garden=gardenHouse(x,z)&&p.heightMeters<19;
+    const home=!apartment&&housing&&!paint&&(!p.detailed||garden)&&!p.core&&!p.roofProfile&&type<=1&&p.heightMeters>=7&&p.heightMeters<=31;
+    const attic=home&&p.heightMeters>=10&&seed%6!==1;
+    const kit=!paint&&(apartment||garden||!p.detailed||p.core)&&rings.length===1&&(apartment||attic||p.heightMeters>32&&seed%8!==0)
+      ? crown(ring,x,z,seed,apartment) : null;
     // Waterfront parapets use the recorded eave. District towers already have
     // a 1.3 unit rooftop allowance in their original navigation envelope.
     const raised=p.core&&p.detailed;
-    const crownH=kit?Math.min((top-base)*.105,kit.w*(.34+.13*(seed%5)),raised?1.25:3.9):0;
+    const crownH=kit?attic?Math.min(.657,(top-base)*.131,kit.w*.617)
+      :Math.min((top-base)*.105,kit.w*(.34+.13*(seed%5)),raised?1.25:3.9):0;
     const eave=raised?top:top-crownH;
     const highest=eave+crownH;
-    const count=p.corridor?.levels||p.floors||Math.max(1,Math.round((top-base)/1.155));
-    const floors=Math.max(1,count-Math.round((top-eave)/1.155));
+    const guild=p.zone==='huguang';
+    const count=guild?1+Number(p.heightMeters>5):p.corridor?.levels||p.floors||Math.max(1,Math.round((top-base)/1.155));
+    const floors=Math.max(1,count-(attic?0:Math.round((top-eave)/1.155)));
     const pitch=(eave-base)/floors;
-    const bay=p.detailed?(p.style===4?1.18:1.05):[1.11,1.08,.84,.93,1.23][type];
-    const line=[seed,p.brick?7:paint?.style??type,floors];
-    const combine=!paint&&!p.roofProfile&&base-bottom>.03;
-    for(const r of rings)for(let i=0;i<r.length;i++){
+    // Match the measured street-front window frames in corridor-frontages.
+    const style=paint?.style;
+    const bay=guild?1.157:p.corridor?(style===6?1.18:style===10?1.38:style===9?1.16:style===11?2.1:1.4):p.detailed?(p.style===4?1.18:1.05):[1.11,1.08,.84,.93,1.23][type];
+    const dressed=apartment||home&&!p.brick&&floors>=2&&floors<=10;
+    const line=[seed,p.brick?7:paint?.style??(dressed?type+8:type),floors];
+    const combine=!p.stepped&&(!paint||guild)&&!p.roofProfile&&base-bottom>.03;
+    const shared=!paint&&!p.core&&!p.roofProfile&&
+      book.add(caps,rings,base,eave,combine?bottom:base,bay,line,dressed&&housing);
+    if(!shared)for(const r of rings)for(let i=0;i<r.length;i++){
       const a=r[i],b=r[(i+1)%r.length],len=Math.hypot(b[0]-a[0],b[1]-a[1]);
       if(len<.015)continue;
       const aY=p.roofProfile?p.topAt(...a):eave,bY=p.roofProfile?p.topAt(...b):eave;
@@ -362,15 +438,47 @@ export function skyline(put,mat) {
       wall.quad(a,b,base,aY,bY,cols,(aY-base)/pitch,(bY-base)/pitch,line,combine?bottom:base);
 
     }
-    if(!combine&&base-bottom>.03)for(const r of rings)deck.foundation(r,base,bottom);
-    deck.roof(rings,eave,p.roofProfile?p.topAt:null);
-    if(!kit)return;
+    if(!combine&&base-bottom>.03)for(const r of rings)deck.foundation(r,base,bottom,p.stepped);
+    if(!shared)deck.roof(rings,eave,p.roofProfile?p.topAt:null);
+    // Place service cores over the eight taller corridor buildings.
+    // Retain all window courses and the surveyed parapet height. A
+    // clearance disk avoids bridging a re-entrant wall or courtyard.
+    const plant=p.corridor&&p.heightMeters>=77&&rings.length===1&&!p.roofProfile
+      ?crown(ring,x,z,seed,true):null;
+    if(!kit&&!plant)return;
+    const panel=plant?get(facade,hidden,tile):wall;
     function cap(foot,low,high,kind){
-      for(let i=0;i<4;i++)wall.quad(foot[i],foot[(i+1)%4],low,high,high,1,1,1,[seed,kind,1,1]);
+      if(shared&&book.add(caps,[foot],low,high,low,Infinity,[seed,kind,1]))return;
+      for(let i=0;i<foot.length;i++)panel.quad(foot[i],foot[(i+1)%foot.length],low,high,high,1,1,1,[seed,kind,1,1]);
       deck.roof([foot],high);
     }
+    if(plant){
+      const {w,rect,point}=plant;
+      const level=top+Math.min(w*.373,1.196);
+      cap(rect(w*.833,w*.409,0,-w*.205),top,level,5);
+      cap(rect(w*.364,w*.39,-w*.164,-w*.205),level,level+.453,6);
+      for(const dir of [-1,1]){
+        const u=w*.431*dir,v=w*.497;
+        cap(rect(w*.324,w*.173,u,v),top,top+.353,5);
+        for(const side of [-1,1]){
+          const ring=[];
+          for(let j=0;j<8;j++){
+            const a=j*Math.PI*.25;
+            ring.push(point(u+w*(side*.151+.121*Math.sin(a)),v+w*.121*Math.cos(a)));
+          }
+          cap(ring,top+.353,top+.477,5);
+        }
+      }
+      return;
+    }
     const {rect,w}=kit;
-    const stepped=crownH>1.08&&seed%4!==0;
+    if(attic){
+       const unit=Math.min(1.82,w);
+       cap(rect(unit*.68,unit*.49,-unit*.20),eave,highest,5);
+       if(seed%3&&w>.72)cap(rect(unit*.18,unit*.39,unit*.79),eave,eave+crownH*.54,5);
+       return;
+    }
+    const stepped=apartment||crownH>1.08&&seed%4!==0;
     const ledge=stepped?eave+crownH*.58:highest;
     cap(rect(w,w*.63),eave,ledge,seed%4===2?6:5);
     if(stepped){
@@ -380,13 +488,13 @@ export function skyline(put,mat) {
   }
   function flush(){
     for(const {hidden,tile,records} of tiles.values()){
-      deck.hidden=hidden;
+      caps.hidden=deck.hidden=hidden;
       for(let i=0;i<records.length;i+=2)emit(records[i],records[i+1],hidden,tile);
       for(const batch of batches.values())batch.flush();
-      deck.flush();
+      book.flush(caps);deck.flush();
       batches.clear();
     }
     tiles.clear();
   }
-  return {add,flush,finish(){flush();deck.discard();}};
+  return {add,flush,finish(){flush();book.finish();caps.discard();deck.discard();}};
 }

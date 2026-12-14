@@ -1,8 +1,25 @@
 // Optional integration checks. The HTML has no Playwright/runtime dependency.
 import assert from 'node:assert/strict';
+import {shoes} from './test-footing.mjs';
+import {transit} from './test-transit.mjs';
+import {guotai} from './test-guotai.mjs';
+import {venues} from './test-venues.mjs';
 import {visits} from '../src/visits.js';
 import {starts} from '../src/ground.js';
 import {stalls} from '../src/stalls.js';
+import {displayCheck} from './test-display.mjs';
+import {testSound} from './test-sound.mjs';
+import {retryBoot} from './test-boot.mjs';
+import {mapChecks} from './test-map.mjs';
+import {grid} from './test-grid.mjs';
+import {downtown} from './test-downtown.mjs';
+import {undergroundRuns} from './test-ring.mjs';
+import {riverRuns} from './test-river.mjs';
+import {lowerRuns} from './test-lower.mjs';
+import {parkChecks} from './test-park.mjs';
+import {lifts} from './test-lifts.mjs';
+import {junctions} from './test-junctions.mjs';
+import {crossBridges} from './test-bridges.mjs';
 import {exerciseRoutes} from './test-routes.mjs';
 import {tryOrder} from './test-orders.mjs';
 
@@ -127,10 +144,41 @@ try{
  assert.equal(driveCount,starts.length);
  console.log('Offline boot, input, garage, orders, cable car, boat, food, keyboard, simulated gamepad, focus, saves and '+driveCount+' starts OK.');
  assert.deepEqual(errors,[]);
+ if(process.env.EXTENDED)console.log('Bridge contact',await ev(crossBridges));
+ if(process.env.EXTENDED)console.log('Landmarks',await venues(ev));
+ if(process.env.EXTENDED)console.log('Guotai',await guotai(ev));
+ if(process.env.EXTENDED)console.log('Metro',await transit(ev));
+ if(process.env.EXTENDED)console.log('Junctions',await junctions(ev));
+ if(process.env.EXTENDED)console.log('Bridge lifts and park',await lifts(ev));
+ if(process.env.EXTENDED)console.log('River park',await parkChecks(ev));
+ if(process.env.EXTENDED)console.log('Downtown',await downtown(ev));
+ if(process.env.EXTENDED)console.log('Lower deck',await lowerRuns(ev));
+ if(process.env.EXTENDED)console.log('River tunnel',await riverRuns(ev));
  if(process.env.EXTENDED)console.log('Driving, sailing and walking',await ev(exerciseRoutes,{
    stops:visits.filter(v=>v.levelGoal!=null).map(({park,place,x,y,z,levelGoal,trail,label})=>({park,place,x,y,z,levelGoal,trail,label})),
    food:stalls.map(({place,name})=>({place,name}))
  }));
+ if(process.env.EXTENDED)console.log('Display, exact render and grass',await ev(displayCheck));
  assert.deepEqual(errors,[]);
+ }
+ if(process.env.EXTENDED||process.env.SHOES){
+    // A saved motorcycle draws the rider and releases the static soles
+    // during the initial frame. Load a cab before inspecting the binding.
+    await open('?test=1&still&hide&cab');
+    console.log('Shoe contact',await shoes(ev));
+    assert.deepEqual(errors,[]);
+ }
+ if(process.env.EXTENDED||process.env.RING){
+    await open('?test=1&still&place=ring');
+    console.log('Underground',await undergroundRuns(ev));
+    assert.deepEqual(errors,[]);
+ }
+ if(process.env.EXTENDED)console.log(await retryBoot(browser,file));
+ if(process.env.EXTENDED)console.log('Web Audio',await testSound(browser,file));
+ if(process.env.EXTENDED)console.log('Map profiles and multi-touch',await mapChecks(browser,file));
+ if(process.env.GRID){
+    await open('?test=1&still&hide');
+    console.log('Street clearance',await grid(ev));
+    assert.deepEqual(errors,[]);
  }
 }finally{if(errors.length)console.error(errors);await browser.close();}

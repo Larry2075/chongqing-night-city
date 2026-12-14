@@ -44,7 +44,7 @@ export function districtStyle(x,z){
   return {key:'fuxing',street:'南滨路 · 复兴街',style:1};
  }
  if(x<-35&&z>-85&&z<0)return {key:'daijia',street:'戴家巷',style:1};
- if(z<-80&&x>190)return {key:'huguang',street:'长滨路 · 东水门',style:3};
+ if(z<-80&&x>190)return {key:'huguang',street:'长滨路 · 东水门',style:1};
  if(x>290&&z<75)return {key:'changbin',street:'长滨路',style:1};
  if(x>205&&z>45)return {key:'chaotian',street:'朝天门 · 长江滨江路',style:4};
  return {key:'jiabin',street:'嘉滨路',style:1};
@@ -72,6 +72,12 @@ export function record(id,rings,heightMeters,method,source,name,core=false){
  // On Line 9 the open ground storey carries two roadways. Rebuilt
  // separately as a station instead of extruding its outline as a tower.
  if(id===1026750586)return null;
+ // OSM 1263143549 is the circular pedestrian court in Central Park.
+ if(id==='eb751359-e8cb-4910-834c-214a74e06f49')return null;
+ // Two footprints overlap the open-air car park. A third falls within
+ // the raised forecourt. Model the narrow mapped roof on the podium.
+ if(id===923516022||id==='6e2927fc-831e-41b1-af34-76ef1dee1b60'||
+    id==='9596c65a-1bf2-4322-b664-c3e84fb5eaf4'||id==='c08465a4-8a0b-4992-8248-18d3f4866988')return null;
  // Four machine-detected footprints conflict with mapped public walkways or roads.
  // They remain in the source survey, without a speculative solid building.
  if(id==='0af85039-616c-4db0-b220-55e1ff3fa63a'||id==='d19e5249-98fd-4c22-af61-8f5a63094102'||

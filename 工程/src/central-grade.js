@@ -9,7 +9,11 @@ export function centralGrade(x,z){
  const west=rise(-35,-115,x);
  const high=square.level+west*.89*rise(-97,-157,x)-.78*rise(-227,-284,z);
  const low=UNIT*(58.4+17.4*rise(-29,-86,x));
- return lerp(low,high,rise(-40,-164,z))+.03;
+ const crown=lerp(low,high,rise(-40,-164,z))+.03;
+ // A nearly level turning platform at Bayi Street. Without this
+ // transition the inner corner has three times the centreline grade.
+ const d=(x-30.1)**2+(z+109.998)**2;
+ return d<225?lerp(crown,26.545,.734*rise(15,0,Math.sqrt(d))):crown;
 }
 export function centralRelief(x,z,h){
  if(x< -219||x>101||z< -354||z> -37)return h;

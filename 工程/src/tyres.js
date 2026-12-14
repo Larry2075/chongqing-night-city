@@ -31,7 +31,8 @@ export function tyreWake(mount,ground){
        float band=1.-smoothstep(.66,1.,t);
        float tread=1.-.4*(1.-smoothstep(.018,.083,abs(t-.423)));
        float grain=fract(35.7*fract(v.z*793.3+v.x*6.2));
-       gl_FragColor=vec4(.003,.004,.006,v.y*band*tread*(.72+.28*grain));
+       vec3 color=v.y<0.?vec3(.047,.027,.012):vec3(.003,.004,.006);
+       gl_FragColor=vec4(color,abs(v.y)*band*tread*(.72+.28*grain));
      }`
  }));
  const N=120,cloud=new T.BufferGeometry(),points=dynamic(N,3),motion=dynamic(N,4),volume=dynamic(N,2);
@@ -45,13 +46,13 @@ export function tyreWake(mount,ground){
     varying vec3 plume;
     void main(){
       float t=max(0.,time-velocity.w);
-      float wet=step(0.,volume.y);
+      float wet=step(0.,volume.y);float dust=step(1.,volume.x);
       float dt=t*mix(1.05,2.85,wet);
       float alpha=max(0.,1.-dt);
       vec3 p=position+velocity.xyz*t*(1.-.25*t);
       p.y-=wet*1.47*t*t;
       vec4 q=viewMatrix*vec4(p,1.);
-      float w=mix(.229+.751*dt,.152+.393*dt,wet)*(.85+.4*volume.x);
+      float w=mix(.229+.751*dt,.152+.393*dt,wet)*(.85+.4*fract(volume.x)+.16*dust);
       gl_PointSize=clamp(w*target*projectionMatrix[1][1]*.5/max(.05,-q.z),1.,198.);
       gl_Position=projectionMatrix*q;
       if(alpha<=0.||volume.y==0.||q.z>-.32)gl_Position.xy=vec2(3.*abs(gl_Position.w)+1.);
@@ -73,6 +74,7 @@ export function tyreWake(mount,ground){
       float cloud=hash(floor(v*8.+plume.y*9.));
       float w=plume.z;
       vec3 c=mix(vec3(.401,.432,.485),vec3(.78,.786,.786),day);
+      if(plume.y>1.)c=mix(vec3(.193,.118,.074),vec3(.64,.468,.272),day);
       gl_FragColor=vec4(c,a*mix(.72+.22*cloud,.37+.33*cloud+.65*grain*grain,w));
     }`
  }));
@@ -89,9 +91,10 @@ export function tyreWake(mount,ground){
    time.value=game.time;
    const speed=Math.abs(m.speed),slide=game.foot?0:m.tyre,wet=!day.value&&!m.tunnel;
    const spray=wet&&!game.foot?clamp((speed-7)/15,0,1):0;
-   const seed=slide>.09&&m.paved&&speed>2;
+   const dirt=!!m.type&&m.air<.042&&!game.foot;
+   const seed=!game.foot&&m.air<.042&&(dirt?speed>1.1:slide>.09&&m.paved&&speed>2);
    if(!seed)prev=false;
-   if(seed||spray>0){
+   if((seed||spray>0)&&m.air<.042){
      const {fx,fz}=m,r=m.bike?0:m.taxi?.276:.294,back=m.bike?.256:m.taxi?.482:.507;
      const x=m.x-back*fx,z=m.z-back*fz,y=m.y-back*Math.tan(m.pitch);
      if(seed){
@@ -100,10 +103,10 @@ export function tyreWake(mount,ground){
           for(let i=0;i<4;i++){
             const offset=m.bike?(i>1?.032:i?.032:-.032):(i>1?r:-r)+(i%2?.043:-.043);
             const px=x+fz*offset,pz=z-fx*offset;
-            b[i*3]=px;b[i*3+1]=(ground.level(px,pz,y,false,.14)??y)+.006;b[i*3+2]=pz;
+            b[i*3]=px;b[i*3+1]=(ground.level(px,pz,y+Math.tan(m.bank)*offset,false,.216)??y)+.006;b[i*3+2]=pz;
           }
           if(prev&&gap<1.94){
-             const alpha=slide*(wet?.247:.707);
+             const alpha=dirt?-(.196+.354*slide)*(wet?.617:1.):slide*(wet?.247:.707);
              for(let j=0;j<8;j++){
                const k=index*8+j,old=(j&2)===0,source=old?a:b,l=((j>=4?2:0)+(j&1))*3;
                vertices.setXYZ(k,source[l],source[l+1],source[l+2]);
@@ -117,16 +120,16 @@ export function tyreWake(mount,ground){
      }
      delay-=dt;
      if(delay<=0&&game.save.quality!==1){
-       const factor=wet?.128*spray+.058*slide:.104*slide;
+       const factor=wet?.128*spray+.058*slide:dirt?clamp(speed*.0072+.079*slide,.026,.20):.104*slide;
        const pairs=Math.ceil(clamp(speed*dt*3.26,1,5)),count=2*pairs;
        for(let j=0;j<count;j++){
           const s=j&1?1:-1,rand=Math.random(),lat=(.19+rand*.43)*s+Math.sin(m.slip)*1.17;
           const speed0=wet?-.43-.63*rand:.197+.149*rand;
           const lag=(j>>1)/pairs*dt;
           const back=lag*m.speed*.35;
-          points.setXYZ(tail,x+fz*r*s-fx*back,y+.081-back*Math.tan(m.pitch),z-fx*r*s-fz*back);
+          points.setXYZ(tail,x+fz*r*s-fx*back,y+.081+Math.tan(m.bank)*r*s-back*Math.tan(m.pitch),z-fx*r*s-fz*back);
           motion.setXYZW(tail,fx*speed0+fz*lat,.271+rand*(wet?.768:.407),fz*speed0-fx*lat,game.time-.056*Math.random()-lag);
-          volume.setXY(tail,rand,(wet?1:-1)*factor);
+          volume.setXY(tail,rand+(dirt&&!wet?1:0),(wet?1:-1)*factor);
           tail=(tail+1)%N;alive=Math.min(N,alive+1);
        }
        delay=wet?.016:.024;smoke=game.time;cloud.setDrawRange(0,alive);

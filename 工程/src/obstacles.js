@@ -137,23 +137,28 @@ export function obstacles(){
    for(let j=words[i+6];j<end;j=words[j])if(inside(x,z,j+1,words[j],RAW))return false;
    return true;
  }
- function intersects(x,y,z,r){
-    let list,end=count,start=0;
-    if(r<=1){
-      if(offsets){
-        const a=grid(x)-left,b=grid(z)-top;
-        if(a<0||b<0||a>=width||b>=height)return false;
-        const bin=a+b*width;
-        start=offsets[bin];end=offsets[bin+1];list=ids;
-      }else{
-        list=cells.get(key(grid(x),grid(z)));
-        if(!list)return false;
-        end=list.length;
-      }
+ function intersects(x,y,z,r,ceiling=y){
+    if(r<=1)return localHit(x,y,z,r,ceiling);
+    // Large canopies reach beyond the padded cell. Look up the same five
+    // probes in their own cells instead of scanning every wall in town.
+    return localHit(x,y,z,0,ceiling)||localHit(x+r,y,z,0,ceiling)||localHit(x-r,y,z,0,ceiling)||
+      localHit(x,y,z+r,0,ceiling)||localHit(x,y,z-r,0,ceiling);
+ }
+ function localHit(x,y,z,r,ceiling){
+    let list,end,start=0;
+    if(offsets){
+      const a=grid(x)-left,b=grid(z)-top;
+      if(a<0||b<0||a>=width||b>=height)return false;
+      const bin=a+b*width;
+      start=offsets[bin];end=offsets[bin+1];list=ids;
+    }else{
+      list=cells.get(key(grid(x),grid(z)));
+      if(!list)return false;
+      end=list.length;
     }
     for(let j=start;j<end;j++){
-      const index=list?list[j]:j,at=starts[index],kind=at>>>28,i=at&mask;
-      if(y<data[i]||y>data[i+1])continue;
+      const index=list[j],at=starts[index],kind=at>>>28,i=at&mask;
+      if(ceiling<data[i]||y>data[i+1])continue;
       let ox=0,oz=0,w=0,h=0;
       if(kind===QUAD||kind===POLY){
         const a=words[i+2],b=words[i+3];
@@ -162,7 +167,9 @@ export function obstacles(){
         oz=(b&262143)-bias;h=b>>>18;
         if(z+r<round(oz/100)||z-r>round((oz+h)/100))continue;
       }else if(x+r<data[i+2]||x-r>data[i+3]||z+r<data[i+4]||z-r>data[i+5])continue;
-      if(solid(i,index,x,z,kind,ox,oz,w,h)||solid(i,index,x+r,z,kind,ox,oz,w,h)||
+      if(solid(i,index,x,z,kind,ox,oz,w,h))return true;
+      if(!r)continue;
+      if(solid(i,index,x+r,z,kind,ox,oz,w,h)||
          solid(i,index,x-r,z,kind,ox,oz,w,h)||solid(i,index,x,z+r,kind,ox,oz,w,h)||
          solid(i,index,x,z-r,kind,ox,oz,w,h))return true;
     }

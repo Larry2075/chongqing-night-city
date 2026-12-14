@@ -6,13 +6,12 @@ vec3 daylightFrame(vec2 uv,vec3 color,vec3 p,vec3 n,vec3 ray,float range,float z
  float grain=hash12(floor(uv/px))-.5;
  if(sky)color=daylightSky(ray);
  else{
-   color=antialias(uv,color);
    float up=max(0.,n.y);
    float bank=.19+min(.8,abs(eye.y)*z*(1.6e-7/camNear));
    float sunlit=clamp(dot(n,sun),0.,1.);
    vec3 key=sunColor();
    float soft=.77+.23*smoothstep(15.,61.,p.y);
-   float sunMask=daylightShadow(p,n,range,soft);
+   float sunMask=min(daylightShadow(p,n,range,soft),crowdLight(p,n,range));
    if(p.y>bank){
      float ao=1.;
      if(range<114.)ao=occ(uv,z,footprint);
@@ -38,19 +37,21 @@ vec3 daylightFrame(vec2 uv,vec3 color,vec3 p,vec3 n,vec3 ray,float range,float z
        vec2 q=p.xz-carPosition.xz;
        vec2 forward=carMotion.xy,side=vec2(forward.y,-forward.x);
        float a=dot(q,forward),b=dot(q,side);
-       float dy=p.y-carPosition.y-a*carPosition.w;
+       float dy=p.y-carPosition.y-a*carPosition.w-b*carGround.x-carGround.z;
+       float hop=carGround.y;
        float road=(1.-smoothstep(.028,.115,abs(dy)))*up;
        bool bike=bikeMode>.5;
        float shape=bike?max(abs(b)-.102,abs(a)-.333):max(abs(b)-.313,abs(a)-.753);
-       float vehicle=(1.-smoothstep(.03,.096,shape))*smoothstep(.018,.124,dy)*(1.-smoothstep(.52,.66,dy));
+       float vehicle=(1.-smoothstep(.03,.096,shape))*smoothstep(.018,.124,dy-hop)*(1.-smoothstep(.52,.66,dy-hop));
        if(bike){
          float tyre=length(vec2(abs(a)-.256,b)*vec2(.74,1.));
          float body=length(vec2(max(.0,abs(a)-.192),b));
          contact*=1.-(.298*exp(-body*body*99.)+.698*exp(-tyre*tyre*449.))*road;
        }else contact*=1.-.89*(1.-smoothstep(.006,.176,shape))*road;
-       vec2 projection=sun.xz/max(.235,sun.y-dot(sun.xz,forward)*carPosition.w);
+       contact=mix(contact,1.,1.-exp(-hop*4.47));
+       vec2 projection=sun.xz/max(.218,sun.y-dot(sun.xz,forward)*carPosition.w-dot(sun.xz,side)*carGround.x);
        vec2 o=vec2(dot(forward,projection),dot(side,projection));
-       vec2 x=vec2(a,b);
+       vec2 x=vec2(a,b)+o*hop;
        float q1=clamp(-dot(x,o)/max(.001,dot(o,o)),.07,.31);
        vec2 body=abs(x+o*q1)-vec2(.711,.273);
        vec2 roof=abs(x+o*.409)-vec2(.344,.194);
@@ -82,24 +83,49 @@ vec3 daylightFrame(vec2 uv,vec3 color,vec3 p,vec3 n,vec3 ray,float range,float z
      }
      if(footPoint.y>0.&&range<28.){
        vec3 diff=p-footPoint.xyz;
-       float ground=1.-smoothstep(.018,.108,abs(diff.y));
-       contact*=1.-.81*exp(-dot(diff.xz,diff.xz)*59.)*up*ground;
        vec2 h=sun.xz/max(sun.y,.2);
-       vec2 r=diff.xz+h*clamp(-dot(diff.xz,h)/max(.01,dot(h,h)),0.,.58);
-       diffuse=mix(diffuse,bounce,(1.-smoothstep(.059,.114,length(r)))*ground*up);
+       float d2=dot(diff.xz,diff.xz);
+       if(footPoint.w>1.5){
+         if(d2<.31&&diff.y<1.12){
+           float cloth=tailored(diff);
+           diffuse=mix(diffuse,mix(bounce,vec3(1.),.67+.33*sunMask),cloth);
+           shine*=1.-cloth;
+           ao=mix(ao,1.,.69*cloth);
+           contact*=1.-soleShadow(diff)*up;
+         }
+         if(diff.y<.193&&diff.y>-.86&&d2<.44+dot(h,h)*1.95&&up>.22){
+           float street=1.-smoothstep(.032,.19+.25*length(diff.xz),abs(diff.y));
+           diffuse=mix(diffuse,bounce,silhouetteShadow(diff,h)*street*up);
+         }
+       }else{
+         float ground=1.-smoothstep(.018,.108,abs(diff.y));
+         contact*=1.-.54*exp(-d2*59.)*up*ground;
+         vec2 r=diff.xz+h*clamp(-dot(diff.xz,h)/max(.01,dot(h,h)),0.,.58);
+         diffuse=mix(diffuse,bounce,(1.-smoothstep(.059,.114,length(r)))*ground*up);
+       }
      }
      float farSoft=smoothstep(92.,480.,range);
-     diffuse=mix(diffuse,vec3(.89),farSoft*.57);
+     diffuse=mix(diffuse,vec3(.89),farSoft*(texWidth.y>.19?.14:.57));
      color*=mix(diffuse,vec3(1.),glowing)*contact*(1.-min(.74,(1.-ao)*1.34));
      color+=key*shine*.088*sunMask*(1.-farSoft);
    }else{
      color*=.66+.34*sunMask;
    }
    float airMass=.000903+.00051*exp(-max(0.,p.y)*.022);
+   // An observer above the valley sees the river through a short
+   // column of dense haze. Integrate its exponential falloff along the
+   // ray instead of applying river-level extinction over the whole view.
+   float basinMix=smoothstep(33.,136.,eye.y);
+   if(eye.y>33.){
+     vec2 layer=max(vec2(0.),vec2(eye.y,p.y)-19.)*.0182;
+     float span=abs(layer.x-layer.y);
+     float path=exp(-min(layer.x,layer.y))*(span<.001?1.-.5*span:(1.-exp(-span))/span);
+     airMass=mix(airMass,.000062+.00121*path,basinMix);
+   }
    airMass*=1.+.18*gold;
    float fog=(1.-exp(-max(0.,range-3.)*airMass));
    float basin=smoothstep(21.,564.,range)*exp(-max(.0,p.y-29.)*.031);
-   fog+=.047*basin*(1.-fog);
+   fog+=.047*basin*(1.-fog)*(1.-.92*basinMix);
    vec3 mist=airColor(ray)*mix(.417,.94,smoothstep(0.,1350.,range));
    color=mix(color,mist,fog);
    if(range>1290.)color=mix(color,daylightSky(ray),smoothstep(1290.,2780.,range));

@@ -1,20 +1,28 @@
+import {surveyCode,wallsFromSurvey} from './outline-book.js';
 import {releaseScratch} from './scratch.js';
 import * as T from 'three';
 
 // One record describes the complete face between two footprint vertices.
 // All four corners share a base elevation. Keeping both upper elevations and
 // window counts preserves the pitch along a sloping roof.
-const quad=new T.BufferGeometry();
+export const quad=new T.BufferGeometry();
 quad.setAttribute('position',new T.Float32BufferAttribute([0,0,0,1,0,0,1,1,0,0,1,0],3));
 quad.setIndex([0,1,2,0,2,3]);
 const units=128, stride=12;
 export const facadeVertex=`
+#ifdef CORNER_BOOK
+  ${surveyCode}
+#else
   attribute vec4 edge,heights,courses;
+#endif
   varying vec2 bay;
   varying vec3 viewDir;
   flat varying vec4 info;
   flat varying vec3 face;
   void main(){
+#ifdef CORNER_BOOK
+    ${wallsFromSurvey}
+#endif
     vec2 xz=mix(edge.xy,edge.zw,position.x);
     // A flat roof has a redundant course count. Use that word to extend
     // the same face to the bottom of the foundation, without extra triangles.

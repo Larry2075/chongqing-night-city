@@ -1,3 +1,7 @@
+import {showSection} from './map-section.js';
+import {dropBackdrop} from './map-relief.js';
+import {railTrips,linePreview} from './metro-trip.js';
+import {clearing,trails} from './offroad.js';
 import {drawMap,sites,pins,mapBounds,distanceLabel,region} from './city-map.js';
 import {ports} from './harbours.js';
 import {routeWater} from './water-directions.js';
@@ -13,8 +17,8 @@ import {routes,roadAt,streetName} from './scenic-roads.js';
 const el=n=>document.getElementById(n);
 const logo=`<svg width="44" height="32" viewBox="0 0 80 56" fill="none"><path d="m1 48 23-39 7 12-10 17h7L48 3l26 45H44l6-10h6l-8-14-14 24z" fill="currentColor"/></svg>`;
 const controls=[
-  ['W / S','油门、刹车与倒车'],['A / D','左右转向'],['Shift','全力加速或奔跑'],['空格','手刹或跳跃'],
-  ['F','停车后上下车'],['E','接单、交付、品尝、乘电梯或索道'],['M → 快艇','选码头出发，减速后按 E 靠岸'],['C','切换视角'],['拖动鼠标','环顾或调整步行方向'],['← → / I K','步行时转身、抬头与低头'],
+  ['X 或 M → 越野','选江滩、山脊、入口或任意空地'],['W / S','油门、刹车与倒车'],['A / D','左右转向'],['Shift','全力加速或奔跑'],['空格','手刹或跳跃'],
+  ['L 或 M → 轨道','驾驶列车，C 切换视角，F 离开'],['F','停车后上下车'],['E','接单、交付、品尝、乘电梯或索道'],['M → 快艇','选码头出发，减速后按 E 靠岸'],['C','切换视角'],['拖动鼠标','环顾或调整步行方向'],['← → / I K','步行时转身、抬头与低头'],
   ['滚轮','拉近或拉远跟车距离'],['B','按住回望'],['G','按喇叭'],['T','停稳后切换跑车、出租车或摩托'],['R','脱困或重试任务'],
   ['N','切换时段与天气'],['H','隐藏与显示界面'],['M / Esc','地图与暂停'],['V','声音开关'],
   ['Q / E','在菜单切换分页，方向键选择'],
@@ -29,15 +33,15 @@ const button=(id,title,style='')=>`<button type="button" class="${style}" data-d
 function toggleRow(label,key,choices,active){
  return `<div class="setting"><strong>${label}</strong><div class="choices">${choices.map(([n,t])=>button(key+'-'+n,t,n===active?'selected':'')).join('')}</div></div>`;
 }
-const tag=(id,label,hot)=>`<button class="mapdot${hot?' focus':''}" data-do="site-${id}"><span>${icon.pin}</span><b>${label}</b></button>`;
-export function menu({g,m,person,mission,sea,car,preview,refresh,pause,action}){
+const tag=(id,label,hot)=>`<button class="mapdot${hot?' focus':''}" data-do="site-${id}" aria-label="${label}"><span>${icon.pin}</span><b>${label}</b></button>`;
+export function menu({g,m,floor,excursions,person,mission,metro,sea,car,preview,refresh,pause,action}){
  const root=el('overlay'),profile=g.save;
  root.setAttribute('role','dialog');root.setAttribute('aria-label','游戏已暂停');root.setAttribute('aria-modal','true');
- let active=0,selected=0,selectedJob,garage=.69,zoom=1,mx=mapBounds.x,mz=mapBounds.z,drag=null,custom,pt,viewScale=1;
+ let active=0,selected=0,selectedJob,garage=.69,zoom=1,mx=mapBounds.x,mz=mapBounds.z,custom,pt,viewScale=1;
  let fitPoints=true,modeIndex=0,pickList=sites,routePreview=null;
  const panel=()=>el('menuBody');
  function scope(k){
-   modeIndex=k;fitPoints=true;pickList=k===0?sites:k===1?visits.filter(v=>!v.cable):k===2?visits.filter(v=>v.cable):ports;
+   modeIndex=k;fitPoints=true;pickList=k===0?sites:k===1?visits.filter(v=>!v.cable):k===2?visits.filter(v=>v.cable):k===4?excursions:k===5?railTrips:ports;
    custom=null;selected=nearby();
    zoom=k===0?1:k===1?1.618:k===2?2.164:1.217;
    mx=k===0?mapBounds.x:k===1?208:k===2?319:191;mz=k===0?mapBounds.z:k===1?-47:k===2?-255:82;
@@ -53,15 +57,17 @@ export function menu({g,m,person,mission,sea,car,preview,refresh,pause,action}){
  }
  function close(){
    if(root.hidden)return;
-   clearMap();routePreview=null;root.hidden=true;root.replaceChildren();drag=null;
+   clearMap();routePreview=null;root.hidden=true;root.replaceChildren();
    g.redraw=true;g.hideBeforeMenu=undefined;pause(false);
  }
- function open(tab=0){
+ function open(tab=0,group){
    if(!root.hidden){close();return;}
    pause(true);selectedJob=null;
-   g.hideBeforeMenu=g.hide;scope(g.boat||g.dock?3:g.ride||g.platform?2:g.foot&&!g.job?1:0);
-   if(g.boat&&g.aim?.port)selected=g.aim.port.i;
-   if(g.boat&&g.job?.def.sea)custom=g.aim;
+   g.hideBeforeMenu=g.hide;scope(group??(g.train?5:g.boat||g.dock?3:g.ride||g.platform?2:g.foot&&!g.job?1:g.job?.def.rough||m.type?4:0));
+   if(modeIndex===5&&g.train)selected=g.train.site.id;
+   if(modeIndex===4&&g.aim?.rough)custom=g.aim;
+   if(modeIndex===3&&g.boat&&g.aim?.port)selected=g.aim.port.i;
+   if(modeIndex===3&&g.boat&&g.job?.def.sea)custom=g.aim;
    if(!modeIndex){
      selected=sites[g.job?.def.index]?g.job.def.index:nearby();
      if(g.aim){fitPoints=false;custom=g.aim;mx=(m.x+custom.x)*.5;mz=(m.z+custom.z)*.5;
@@ -112,11 +118,16 @@ export function menu({g,m,person,mission,sea,car,preview,refresh,pause,action}){
    // Tiny harbour and old-town gaps can be smaller than a finger. Push the
    // keys apart just enough to be selectable. A leader keeps the precise
    // geographic target visible and changing selection never moves the keys.
-   const crowded=step+5;
-   for(let pass=0;pass<17;pass++){
+   const crowded=step+(small?9:11);
+   for(let pass=0;pass<36;pass++){
      let settled=true;
      for(let i=0;i<anchors.length;i++){
        const a=anchors[i];
+       if(fitPoints){
+         a[0]=clamp(a[0],step*.65,w-step*.65);
+         a[1]=clamp(a[1],a[0]<f[2]+step*.61?f[3]+step*.66:step*.66,h-step*.66);
+         if(a[1]>keys[1]-step*.66)a[0]=Math.min(a[0],keys[0]-step*.66);
+       }
        for(let j=i+1;j<anchors.length;j++){
          const b=anchors[j],dx=a[0]-b[0],dy=a[1]-b[1],d=Math.hypot(dx,dy);
          if(d>=crowded-.03)continue;
@@ -141,6 +152,7 @@ export function menu({g,m,person,mission,sea,car,preview,refresh,pause,action}){
    for(const j of order){
      const n=nodes[j],a=pickList[j],[x,y]=anchors[j];
      n.style.left=x+'px';n.style.top=y+'px';
+     n.setAttribute('aria-pressed',String(!custom&&selected===j));
      n.hidden=x<-9||y<0||x>w||y>h+9;
      n.classList.toggle('focus',!custom&&selected===j);
      if(n.hidden)continue;
@@ -167,6 +179,7 @@ export function menu({g,m,person,mission,sea,car,preview,refresh,pause,action}){
    el('scale').style.width=scaleLength*unit+'px';el('scale').textContent=100*unit+' m';
  }
  function clearMap(){
+   dropBackdrop();
    const a=el('mapDraw');if(a)a.width=a.height=0;
  }
  function siteCaption(){
@@ -175,47 +188,89 @@ export function menu({g,m,person,mission,sea,car,preview,refresh,pause,action}){
    const def=jobs[selected],target=s.park&&!g.foot?s.parking:s;
    const following=!!custom&&custom===g.aim;
    const course=g.boat&&(s.wharf||s.water?s:sea.closePier(s));
-   routePreview=course?routeWater(p,course):following?g.path||planPath(p,target,m,g.foot):planPath(p,target,m,g.foot);
+   routePreview=s.rail?linePreview(s.id):course?routeWater(p,course):following?g.path||planPath(p,target,m,g.foot):planPath(p,target,m,g.foot);
    const km=distanceLabel(routePreview.distance);
-   const caption=routePreview.water?'水路':routePreview.walking?'步行':routePreview.direct?'直线':s.park?'驾车至附近':'沿路';
+   const caption=s.rail?'区间':routePreview.water?'水路':routePreview.walking?'步行':routePreview.direct?'直线':s.park?'驾车至附近':'沿路';
    const path=g.job?button('retry','重试任务')+button('cancel','结束任务','danger'):g.aim?button('cancel','取消导航'):'';
    el('mapSide').innerHTML=`<div class="mapDesc">
      <div class="overline">${icon.pin} ${s.zone||region(s.road?.id,s.s)}　·　${caption} ${km}</div>
      <h2>${s.label}</h2>
      ${custom?'':`<p>${s.food?'尝过 '+sampleCount(profile.snacks)+' / '+stalls.length+'　·　靠近摊位按 E':s.description||def.name+'　/　'+def.kind}</p>`}
-     <div class="btnPair">${following?button('exit','继续行程','cta')+button('center','定位玩家'):button('fly',s.wharf?'驾驶快艇':s.cable?'进入站台':s.park?'在此步行':'前往这里','cta')+button('nav',g.boat?s.wharf?'水路导航':'驶向附近码头':'导航标记')}</div>
+     <div class="btnPair">${s.rail?button('outbound','往'+s.to.replace('方向',''),'cta')+button('inbound','往'+s.from.replace('方向','')):following?button('exit','继续行程','cta')+button('center','定位玩家'):button('fly',s.rough?'从这里出发':s.wharf?'驾驶快艇':s.cable?'进入站台':s.park?'在此步行':'前往这里','cta')+button('nav',g.boat?s.wharf?'水路导航':'驶向附近码头':'导航标记')}</div>
+     ${s.id==='hongya'&&!custom?`<div class="btnPair">${button('ring','洪崖门入口')+button('lap','地下环道赛')}</div>`:''}
+     ${s.id==='arch'&&!custom?`<div class="btnPair">${button('lower','下层往南岸')+button('northbound','下层往江北')}</div>`:''}
+     ${(s.id==='hongya'||s.id==='marina')&&!custom?`<div class="btnPair">${button('changbin','隧道往长滨路')+button('jiabin','隧道往嘉滨路')}</div>`:''}
      ${g.job&&!following?'<small>切换地点或导航将结束当前任务</small>':''}
      </div>
+     <div id="mapGrade"></div>
      <div class="here">
        <div class="overline">${icon.wheel} ${g.job?'进行中':'当前位置'}</div>
-       <h3>${g.job?.def.name||(g.boat?'江岚快艇':g.ride?'长江索道':g.foot?g.walkName:m.name)}</h3>
+       <h3>${g.job?.def.name||(g.train?g.train.site.label:g.boat?'江岚快艇':g.ride?'长江索道':g.foot?g.walkName:m.name)}</h3>
        ${path?'<div class="btnPair">'+path+'</div>':button('center','定位玩家')}
      </div>
      <div class="stats"><span>城市足迹 <b>${profile.seen.length} / ${pins.length}</b></span>
        <span>任务完成 <b>${jobs.filter(x=>profile.records[x.id]).length} / ${jobs.length}</b></span></div>`;
+   showSection(el('mapGrade'),el('mapSpot'),routePreview,s,floor.district.soil,(x,z)=>pt(x,z));
  }
  function mapTab(){
    panel().innerHTML=`<div id="mapSide" class="scroller" aria-live="polite"></div>
      <div class="mapViewport">
      <canvas id="mapDraw" aria-label="重庆两江地图，可点击主路设置位置"></canvas>
+     <i id="mapSpot" hidden></i>
      <div id="markers">${pickList.map((s,i)=>tag(i,s.label,i===selected)).join('')}</div>
-     <div class="mapFilter">${['驾车','步行','长江索道','快艇'].map((name,i)=>button('group-'+i,name,i===modeIndex?'selected':'')).join('')}</div>
+     <div class="mapFilter">${['驾车','步行','长江索道','快艇','越野','轨道'].map((name,i)=>button('group-'+i,name,i===modeIndex?'selected':'')).join('')}</div>
      <div class="zoomKeys">${button('center','◎')+button('plus','＋')+button('minus','−')+button('fit',icon.map)}</div>
-     <div id="scale"></div><div class="mapNote">${modeIndex===3?'点选码头驾驶快艇　·　减速后按 E 靠岸':modeIndex===2?'选站后进入站台，按 E 乘坐':modeIndex===1?'点选步行地标':'点选起点或主路　·　拖动和缩放地图'}</div>
+     <div id="scale"></div><div class="mapNote">${modeIndex===5?'选行车方向　·　W 发车　·　C 换视角':modeIndex===4?'选入口或点空地出发　·　按 R 脱困':modeIndex===3?'点选码头驾驶快艇　·　减速后按 E 靠岸':modeIndex===2?'选站后进入站台，按 E 乘坐':modeIndex===1?'点选步行地标':'点选起点或主路　·　拖动和缩放地图'}</div>
      <small class="osm">© OpenStreetMap contributors</small></div>`;
    siteCaption();updateMap();
-   const a=el('mapDraw');
-   a.onpointerdown=e=>{drag={x:e.clientX,y:e.clientY,mx,mz};a.setPointerCapture(e.pointerId)};
-   a.onpointermove=e=>{
-     if(!drag)return;
-     fitPoints=false;mx=clamp(drag.mx-(e.clientX-drag.x)/viewScale,-650,1100);
-     mz=clamp(drag.mz+(e.clientY-drag.y)/viewScale,-520,1450);
+   const a=el('mapDraw'),pad=a.parentNode,fingers=new Map();
+   // A pinch leaves the world location between the fingers fixed. Rebase
+   // when either finger lifts so the remaining finger can continue to pan.
+   let drag,swipe=false;
+   function contact(){
+     const [u,v=u]=fingers.values(),r=a.getBoundingClientRect();
+     return {x:(u.x+v.x-r.width)*.5-r.left,y:(u.y+v.y-r.height)*.5-r.top,
+       gap:Math.max(2,Math.hypot(v.x-u.x,v.y-u.y))};
+   }
+   function origin(){
+     if(!fingers.size){drag=null;return;}
+     drag={...contact(),mx,mz,zoom,viewScale};
+   }
+   pad.onpointerdown=e=>{
+     const label=e.target.closest('.mapdot');
+     if(e.target!==a&&!label||fingers.size===2)return;
+     swipe=fingers.size>0;
+     fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+     (label||a).setPointerCapture(e.pointerId);origin();
+   };
+   pad.onpointermove=e=>{
+     const p=fingers.get(e.pointerId);
+     if(!p)return;
+     p.x=e.clientX;p.y=e.clientY;
+     const {x,y,gap}=contact();
+     if(!swipe&&Math.hypot(x-drag.x,y-drag.y)<5)return;
+     swipe=true;fitPoints=false;
+     if(fingers.size===2)zoom=clamp(drag.zoom*gap/drag.gap,.78,11);
+     const scale=drag.viewScale*zoom/drag.zoom;
+     mx=clamp(drag.mx+drag.x/drag.viewScale-x/scale,-650,1100);
+     mz=clamp(drag.mz-drag.y/drag.viewScale+y/scale,-520,1450);
      updateMap();
    };
-   a.onpointerup=e=>{
-     if(drag&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5){
+   pad.addEventListener('click',e=>{
+     if(swipe&&e.detail&&e.target.closest('.mapdot'))e.stopPropagation();
+   },true);
+   pad.onpointerup=e=>{
+     if(!fingers.delete(e.pointerId))return;
+     origin();
+     if(!swipe&&e.target===a){
        const r=a.getBoundingClientRect();
        const x=mx+(e.clientX-r.left-r.width*.5)/viewScale,z=mz-(e.clientY-r.top-r.height*.5)/viewScale;
+       if(modeIndex===4){
+         const point=clearing(floor,x,z,m.heading);
+         if(point){custom=point;siteCaption();updateMap();}
+         else el('mapSide').querySelector('.overline').textContent='此处无法停车，请选平缓空地';
+         return;
+       }
        let pick,d=1e10;
        for(const road of Object.values(routes)){
          const s=clamp(road.nearest(x,z),1,road.length-1),q=road.sample(s);
@@ -229,10 +284,11 @@ export function menu({g,m,person,mission,sea,car,preview,refresh,pause,action}){
          siteCaption();updateMap();
        }
      }
-     drag=null;
    };
-   a.onpointercancel=a.onlostpointercapture=()=>{drag=null;};
-   a.onwheel=e=>{
+   pad.onpointercancel=pad.onlostpointercapture=e=>{
+     if(fingers.delete(e.pointerId))origin();
+   };
+   pad.onwheel=e=>{
      const rect=a.getBoundingClientRect(),dx=(e.clientX-rect.left-rect.width*.5)/viewScale,dz=(e.clientY-rect.top-rect.height*.5)/viewScale;
      fitPoints=false;const k=clamp(zoom*Math.exp(-e.deltaY*.0025),.78,11);
      mx=clamp(mx+dx*(1-zoom/k),-650,1100);mz=clamp(mz-dz*(1-zoom/k),-520,1450);zoom=k;updateMap();e.preventDefault();
@@ -246,7 +302,7 @@ export function menu({g,m,person,mission,sea,car,preview,refresh,pause,action}){
       <div><span>路线</span><b>${distanceLabel(j.length)}</b></div><div><span>三星目标</span><b>${formatTime(j.goal)}</b></div>
       <div><span>个人最佳</span><b>${record?formatTime(record.best):'—'}</b></div>
       </div>
-      <p class="jobtip">${j.sea?'按 W 起航，按 Shift 加速。转向有惯性，进入浮标前提前收油。':j.drop?'驶入金色标记并刹停，按 F 下车，走到顾客身边按 E 交付。':'通过薄荷绿色检查点，在金色终点冲线。按 Shift 全力加速，按空格拉手刹。'}</p>
+      <p class="jobtip">${j.circuit?'青色灯带为主环。看到洪崖门路牌后向右驶入橙色支洞，误入岔路可按 R 重试。':j.rough?'按 W 起步，走哪条线都可以。坡顶收油，按 R 重新起跑。':j.sea?'按 W 起航，按 Shift 加速。转向有惯性，进入浮标前提前收油。':j.drop?'驶入金色标记并刹停，按 F 下车，走到顾客身边按 E 交付。':'通过薄荷绿色检查点，在金色终点冲线。按 Shift 全力加速，按空格拉手刹。'}</p>
       ${button('start',g.job?.def===j?'重新开始':'前往起点并开始','cta')}
       ${g.job?button('cancel','放弃当前任务','danger'):''}`;
    const list=el('jobsList');
@@ -256,7 +312,7 @@ export function menu({g,m,person,mission,sea,car,preview,refresh,pause,action}){
  function jobTab(){
    // Job indices include a water race and have no one-to-one relationship
    // to walking stops, boat piers or a custom map destination.
-   selectedJob??=g.job?.def.index??(g.boat?jobs.findIndex(j=>j.sea):modeIndex===0?selected:nearby(sites));
+   selectedJob??=g.job?.def.index??(g.boat?jobs.findIndex(j=>j.sea):modeIndex===0?selected:modeIndex===4&&trails[selected]?trails[selected].index:nearby(sites));
    panel().innerHTML=`<div id="jobsList" class="scroller">${jobs.map((j,i)=>{
      const r=profile.records[j.id];return button('job-'+i,`<i>${('0'+(i+1)).slice(-2)}</i><b>${j.name}</b><small>${r?'★'.repeat(r.stars):j.kind}</small>`);
    }).join('')}</div><div id="jobInfo" class="scroller" aria-live="polite"></div>`;
@@ -313,12 +369,35 @@ export function menu({g,m,person,mission,sea,car,preview,refresh,pause,action}){
       fitPoints=name==='fit';const p=name==='fit'?mapBounds:g.boat||(g.foot?person:m);
       mx=p.x;mz=p.z;zoom=name==='fit'?1:Math.max(zoom,2.3);updateMap();return;
     }
+    if(name==='outbound'||name==='inbound'){
+       metro.start(pickList[selected],name==='inbound');close();return;
+    }
+    if(name==='ring'||name==='lap'){
+      if(name==='lap')mission.begin(jobs.find(j=>j.circuit),true);
+      else mission.warp('ring');
+      close();
+      if(name==='ring')g.notice('洪崖门入口','按 W 沿右侧入口驶入　·　按 E 开始回环赛',3.63);
+      return;
+    }
+    if(name==='lower'||name==='northbound'){
+      const north=name==='northbound';
+      mission.warp(north?'lowerBack':'lower');close();
+      g.notice('朝天门大桥下层',north?'由谦泰路上桥　·　经对山隧道驶入江北':'按 W 自由驾驶　·　按 E 开始穿山过江',3.28);
+      return;
+    }
+    if(name==='jiabin'||name==='changbin'){
+      const j=jobs.find(q=>q.id===name);
+      mission.warp(name);close();
+      g.notice('朝天门隧道 · '+j.to,'按 W 自由驾驶　·　按 E 开始'+j.name,3.28);
+      return;
+    }
     if(name==='fly'){
       const p=custom||pickList[selected];
-      if(p.wharf)sea.start(p,true);else if(p.park)mission.visit(p);else if(custom)mission.warp(p.id,p.s,p.off,1);else mission.warp(p.id);
+      if(p.rough)mission.warp(p);else if(p.wharf)sea.start(p,true);else if(p.park)mission.visit(p);else if(custom)mission.warp(p.id,p.s,p.off,1);else mission.warp(p.id);
       close();g.notice(p.wharf?p.label+'码头':p.label,p.wharf?'按 W 起航　·　按 M 导航　·　按 E 靠岸':p.cable?'按 E 乘车　·　拖动环顾':p.description||region(p.road?.id,p.s),1.95);return;
     }
     if(name==='nav'){
+       if(g.train)metro.exit();
        const p=custom||pickList[selected];
        if(g.boat)sea.navigate(p.wharf?p:sea.closePier(p));
        else if(p.park&&!g.foot)mission.waypoint({...p.parking,label:p.label+'附近',walkTarget:p});

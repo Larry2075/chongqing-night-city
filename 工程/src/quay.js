@@ -29,7 +29,7 @@ export function embankment(){
     }
     void main(){
       float u=st.x,v=st.y,x=st.z;
-      float height=world.y-2.674;
+      float height=world.y-${h};
       bool flatTop=x<.5;
       vec2 t=vec2(u,v)*(flatTop?vec2(3.65,5.6):vec2(1.68,3.95));
       t.x+=mod(floor(t.y),2.)*.5;
@@ -46,7 +46,7 @@ export function embankment(){
       vec3 c;
       if(flatTop){
         bool north=x<-.5;
-        float r=north?(-x-1.-abs(v)):min(v-.738,3.178-v);
+        float r=north?(-x-1.-abs(v)):min(v-${front},${rear}-v);
         float gutter=1.-smoothstep(.024,.033,abs(r-.182));
         float lip=smoothstep(.111,.128,r);
         c=mix(vec3(.161,.124,.086),vec3(.234,.229,.201),lip)*k;
@@ -54,7 +54,9 @@ export function embankment(){
         c*=1.-gutter*.79;
         float band=abs(fract(u*7.)-.5);
         c+=.064*step(.277,band)*gutter;
-        lamp=exp(-d*d*1.1-(north?r:(3.178-v))*1.21);
+        // The upper planting bed extends beyond the lamps' baseline.
+        // Use distance on both sides to keep the falloff bounded.
+        lamp=exp(-d*d*1.1-abs(north?r:(${rear}-v))*1.21);
         glint=.74*exp(-abs(d-1.2)*17.-max(.0,abs(north?r-.092:v-.84)-.05)*64.);
         if(north&&r<.135)c=mix(c,vec3(.154,.088,.044)*k,.69);
       }else{
@@ -235,6 +237,7 @@ export function riverPark({mat,box,beam,put,district,panel}){
         const w=section(s+(u+(j+.5)*ds)*dir,centre);
         const y=v-dh*(j+.89);
         box(.977,.239,ds+.032,j%2?side:sand,w.x,y-.12,w.z,w.yaw);
+        district.treads.box(w.x,y-.0005,w.z,.977,ds+.032,w.yaw);
       }
       const end=u+length;
       const bottom=at(u,centre,v),tip=at(end,centre,v-drop);

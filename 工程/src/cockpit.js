@@ -214,13 +214,13 @@ export function cockpit(paint,radar){
     if(g.mapTime!==drawn){map.needsUpdate=true;drawn=g.mapTime;}
     const speed=Math.min(1,Math.abs(m.speed)/35);
     const pitch=m.pitch+m.lean*.61;
-    group.rotation.set(-pitch,m.heading,m.roll*.68,'YXZ');
+    group.rotation.set(-pitch,m.heading,m.bank+m.roll*.68,'YXZ');
     const y=(m.taxi?1.249:1.152)+.006*Math.sin(m.distance*2.63)*speed;
-    group.position.set(m.x,m.y,m.z).add(eye.set(-.369,y,-.114).multiplyScalar(UNIT).applyQuaternion(group.quaternion));
+    group.position.set(m.x,m.y+m.ride+m.bob+m.air,m.z).add(eye.set(-.369,y,-.114).multiplyScalar(UNIT).applyQuaternion(group.quaternion));
     const nod=m.accel*.00146+m.impact*.021;
     cam.position.copy(group.position).add(eye.set(.025*m.roll,.002-.017*m.impact,-nod).multiplyScalar(UNIT).applyQuaternion(group.quaternion));
     wheel.rotation.z=-m.steer*(1.16-.415*speed);
-    arms();glass.update(g.time);
+    arms();glass.update(g.time,g.glassDry);
     heading.value.set(m.fx,m.fz);
     readout.value.set(Math.abs(m.speed)*3.6,rev(m),m.gear,g.time);
     const a=g.path?.guide;
@@ -228,7 +228,7 @@ export function cockpit(paint,radar){
     route.value.set(Math.sin(dir),Math.cos(dir),+!!a,m.taxi?g.job?.passenger?g.job.quote:0:-1);
     const phone=Math.max(0,1.25-cam.aspect);
     cam.fov=68+speed*4+phone*13;
-    cam.rotation.set(-.086+pitch-g.lift*.45,m.heading+Math.PI+look,m.roll*.47,'YXZ');
+    cam.rotation.set(-.086+pitch-g.lift*.45,m.heading+Math.PI+look,m.bank*.73+m.roll*.47,'YXZ');
     cam.up.set(0,1,0).applyQuaternion(cam.quaternion);
  }
  return {group,update};

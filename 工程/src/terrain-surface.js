@@ -1,6 +1,12 @@
-import {sunlight,day,gold} from './sun.js';
+import {riverGates} from './chaotian-plan.js';
+import {gateFrames} from './ring-plan.js';
+import {parkTexture,parkPaving} from './park-paving.js';
+import {gravel,scrub} from './scree.js';
+import {streetPaint} from './asphalt.js';
+import {sun} from './sun.js';
 import * as T from 'three';
 import {routes} from './scenic-roads.js';
+import {approachTubes} from './duishan-plan.js';
 
 // Cover is sampled once per vertex from leaf-on and winter reflectance.
 // Rock strata, tide marks and small canopy shadows are procedural. No
@@ -14,8 +20,25 @@ export function terrainSurface(){
      axes.push(new T.Vector3(dx/len,(b.y-a.y)/len,dz/len));
    }
  }
+ for(const {frame,inner,exit} of approachTubes()){
+   for(const [d,s] of [[inner,1],[exit,-1]]){
+     const a=frame(d),b=frame(d+3.86*s),dx=b.x-a.x,dz=b.z-a.z,l=Math.hypot(dx,dz);
+     doors.push(new T.Vector4(a.x,a.y,a.z,1.092));
+     axes.push(new T.Vector3(dx/l,(b.y-a.y)/l,dz/l));
+   }
+ }
+ for(const r of gateFrames()){
+   doors.push(new T.Vector4(r.x,r.y,r.z,r.w+.039));
+   axes.push(new T.Vector3(r.fx,r.grade,r.fz));
+ }
+ for(const r of riverGates()){
+   doors.push(new T.Vector4(r.x,r.y,r.z,1.53));
+   const a=r.north?(r.index?[61.664,-60.415]:[60.454,-53.256]):[r.fx,r.fz];
+   const d=Math.hypot(...a);
+   axes.push(new T.Vector3(a[0]/d,r.north?.021:.008,a[1]/d));
+ }
  return new T.ShaderMaterial({
-  uniforms:{day,doors:{value:doors},axes:{value:axes}},
+  uniforms:{...streetPaint,sun,parkMap:{value:parkTexture()},pebbles:{value:gravel()},doors:{value:doors},axes:{value:axes}},
   side:T.DoubleSide,
   vertexShader:`
     attribute vec4 surface;
@@ -30,8 +53,8 @@ export function terrainSurface(){
     }`,
   fragmentShader:`
     uniform float day;
-    uniform vec4 doors[4];
-    uniform vec3 axes[4];
+    uniform vec4 doors[17];
+    uniform vec3 axes[17];
     varying vec4 facet;varying float shore;
     varying vec3 p;
     float hash(vec2 q){
@@ -43,6 +66,8 @@ export function terrainSurface(){
       return mix(mix(hash(a),hash(a+vec2(1,0)),f.x),
                  mix(hash(a+vec2(0,1)),hash(a+1.),f.x),f.y);
     }
+    ${scrub}
+    ${parkPaving}
     // Coursed revetment with a stained low-water band, weep holes,
     // settlement joints and occasional grass in the damp seams.
     vec3 embankment(vec3 base,vec3 normal,float near,float vegetation,float seed){
@@ -124,6 +149,39 @@ export function terrainSurface(){
          if(s>-.29&&s<19.&&x<w+.15&&y>-.18&&y<2.83-1.26*smoothstep(w-.96,w+.23,x))discard;
        }
       }
+      if(p.y>23.&&p.y<30.&&p.z>869.&&p.z<898.&&p.x< -197.&&p.x> -313.){
+       for(int i=4;i<8;i++){
+         vec3 q=p-doors[i].xyz;
+         float s=dot(q.xz,axes[i].xz);
+         float x=abs(dot(q.xz,vec2(axes[i].z,-axes[i].x)));
+         float y=q.y-s*axes[i].y;
+         if(s>-.27&&s<3.97&&x<doors[i].w&&y>-.26&&y<1.997-.354*smoothstep(.76,1.137,x))discard;
+       }
+      }
+      if(p.x<120.&&p.x> -311.&&p.z< -22.&&p.z> -480.&&p.y<25.&&p.y>5.8){
+       for(int i=8;i<13;i++){
+         vec3 q=p-doors[i].xyz;
+         float s=dot(q.xz,axes[i].xz);
+         float x=abs(dot(q.xz,vec2(axes[i].z,-axes[i].x)));
+         float y=q.y-s*axes[i].y;
+         if(s>-.19&&s<3.56&&x<doors[i].w&&y>-.16&&y<1.672)discard;
+       }
+      }
+      // South portals enter rock. At the Jialing end the vault crosses
+      // an open pedestrian trench and then goes back into the hillside.
+      // The unmasked surface above the crown remains a real walkable TIN.
+      if((p.y>6.62&&p.y<10.7&&p.x>131.&&p.x<161.&&p.z>16.&&p.z<44.)||
+         (p.y>13.&&p.y<16.1&&p.x>265.&&p.x<282.&&p.z> -104.&&p.z< -88.)){
+        for(int i=13;i<17;i++){
+          vec3 q=p-doors[i].xyz;
+          float s=dot(q.xz,axes[i].xz);
+          float x=abs(q.x*axes[i].z-q.z*axes[i].x);
+          bool north=axes[i].y>.01;
+          float centered=x-(north&&s<7.?.238:0.);
+          float h=q.y-s*axes[i].y;
+          if(s>(north?-.46:-.11)&&s<(north?29.:4.)&&centered<1.612&&h>-.17&&h<2.268)discard;
+        }
+      }
       vec3 n=normalize(facet.xyz);
       float slope=1.-smoothstep(.58,.897,n.y);
       float d=distance(cameraPosition,p);
@@ -132,6 +190,14 @@ export function terrainSurface(){
       float crown=noise(p.xz*.50+vec2(1.,.72)*p.y*.24);
       float patchwork=noise(mat2(.084,-.035,.035,.084)*p.xz);
       float cover=smoothstep(.055,.91,facet.w+.19*(crown-.46));
+      if(p.z>749.&&p.z<991.&&p.y>4.){
+        vec2 q=abs(p.xz-vec2(-227.,907.))/vec2(87.,44.);
+        vec2 r=abs(p.xz-vec2(345.,937.))/vec2(53.,33.);
+        float mound=1.-smoothstep(.735,1.05,min(max(q.x,q.y),max(r.x,r.y))+.115*(patchwork-.5));
+        vec2 t=abs(p.xz-vec2(-206.,815.))/vec2(80.,63.);
+        float lawns=1.-smoothstep(.769,1.052,max(t.x,t.y));
+        cover=max(cover,max(mound*.896,lawns*(.59+.31*crown))*smoothstep(4.,6.,p.y));
+      }
       vec3 grove=mix(vec3(.0035,.012,.013),vec3(.015,.036,.032),.32*patchwork+.68*crown);
       vec3 street=vec3(.019,.022,.029)*(.63+.72*patchwork);
       if(day>.5){
@@ -140,6 +206,12 @@ export function terrainSurface(){
         street=mix(vec3(.164,.156,.134),vec3(.241,.239,.21),patchwork);
       }
       vec3 ground=mix(street,grove,cover);
+      // Carry a green tint through the roughness transition, including
+      // the dark gaps between scattered shrubs on a rainy slope.
+      if(day<.5){
+        float leaf=smoothstep(.211,.502,cover);
+        ground.rb=min(ground.rb,ground.g*mix(vec2(4.),vec2(.654,1.15),leaf));
+      }
       vec2 wall=vec2(abs(n.x)>abs(n.z)?p.z:p.x,p.y);
       vec3 cliff=vec3(.027,.029,.032)*(.69+.44*crown);
       if(day>.5)cliff*=vec3(8.8,7.6,6.1);
@@ -186,6 +258,11 @@ export function terrainSurface(){
       // The low-water beach stays dark and damp below the stone embankment.
       float toe=1.-smoothstep(.35,2.1,p.y+.26*crown);
       c=mix(c,mix(vec3(.026,.024,.023),vec3(.216,.184,.14),day)*(.52+.72*crown),toe);
+      c=naturalBank(c,n,d,cover,shore);
+      if(near>0.&&((p.x>=-280.&&p.x< -24.&&p.z>=184.&&p.z<248.&&p.y<8.)||
+        (p.x> -101.&&p.x< -8.&&p.z>=299.&&p.z<379.&&p.y<26.)||
+        (p.x>108.&&p.x<163.&&p.z>=251.&&p.z<371.&&p.y<12.)||
+        (p.x>=-316.&&p.x< -219.&&p.z>=1199.&&p.z<1255.&&p.y<11.)))c=parkColor(c,n,near);
       c*=.67+.33*smoothstep(.11,.67,p.y);
       float edge=max(max(-650.-p.x,p.x-1100.),max(-520.-p.z,p.z-1450.));
       float beyond=smoothstep(-38.,152.,edge);

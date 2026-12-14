@@ -9,6 +9,8 @@
 - [Copernicus DEM GLO-30](https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM) 的裁剪、滤波和网格重建结果用于场景地形。produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
 - [Sentinel-2 L2A](https://registry.opendata.aws/sentinel-2-l2a-cogs/) 的红光、绿光与近红外数据用于植被估计、河道辨识和水域对照。另有 2026 年 7 月 21 日和 11 月 28 日真彩色影像（TCI）的裁剪与压缩版本用于工程内岸线核对。Contains modified Copernicus Sentinel data (2026).
 - [GHS-BUILT-H R2023A](https://doi.org/10.2905/85005901-3A49-48DD-9D19-6261354F56FE)，Pesaresi, Martino & Politis, Panagiotis (2023)。© European Union, European Commission, Joint Research Centre (JRC)。2018 年 100 米网格建筑净高经重投影与体量调整，仅用于估计外围缺失的楼高。
+- [CNBH-10 m](https://doi.org/10.5281/zenodo.7923866) © Wanben Wu，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。使用 2020 年重庆所在图幅，裁剪、重投影定位并计算邻域统计。[高度表](./data/height-review.js)保留了复核用数值，原图不随包分发。
+- [Building Volume Panel of 106 Chinese Cities 2018–2023](https://doi.org/10.7910/DVN/3LTFEW)，Sebastiano Papini 等，Harvard Dataverse V4，[CC0](https://creativecommons.org/publicdomain/zero/1.0/)。重庆栅格取后三个年度的中位数，仅用于复核匿名建筑的估算高度。
 - [Delaunator](https://github.com/mapbox/delaunator) 与 [robust-predicates](https://github.com/mourner/robust-predicates) 用于离线构建网格，无运行时依赖。地形制作和误差说明见 [docs/relief.md](./docs/relief.md)。
 
 - 天空亮度来自 Greg Zaal 和 Jarod Guest 的 [Kloofendal 48d Partly Cloudy (Pure Sky)](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky)，按 [Poly Haven CC0](https://polyhaven.com/license) 使用。已降采样并转换为单通道亮度图，天空与天气由程序计算。

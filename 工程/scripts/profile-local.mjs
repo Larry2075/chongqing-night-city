@@ -1,5 +1,6 @@
 // Optional desktop measurements for the same offline standalone build.
 // Most of the renderer footprint can overlap with the two allocation totals.
+import {visits} from '../src/visits.js';
 import {stalls} from '../src/stalls.js';
 import {glReport} from './gl-report.mjs';
 import {execFileSync} from 'node:child_process';
@@ -45,9 +46,10 @@ try{
    }catch(e){console.log(e.message)}
    console.log(name,record.res.join('x'),extra.mem.geometries+'g'+extra.mem.textures+'t',...['heap','raw','total','phys','peak'].map(k=>record[k]==null?'-':size(record[k])),...(extra.gl?[size(extra.gl.total),size(extra.gl.peak),extra.gl.times]:[]));lines.push(record);
  }
+ const stops=visits.map(({place,park})=>({place,park}));
  await sample("first");
  for(let t=0;t<Number(process.env.N||1);t++){
-   await ev(({t,stalls})=>{
+   await ev(({t,stalls,stops})=>{
      const {g,m,action,paint,mission,starts,door}=cq;
      g.paused=false;
      for(let i=0;i<starts.length;i++){
@@ -83,8 +85,22 @@ try{
      }
      mission.begin(cq.jobs.at(-1),true);paint(0,{});for(let f=0;f<55;f++)cq.simulate(.05,{gas:1});
      paint(.036,{});mission.warp('hongya');paint(.016,{});
+     // Exercise assets that do not become resident on a driving tour.
+     for(const id of ['beach','bank','ridge','ring','lower','lowerBack']){
+        mission.warp(id);paint(.016,{});action('KeyC');paint(.016,{});
+     }
+     for(let i=0;i<stops.length;i++){
+        mission.visit(stops[i]);cq.setTime((t+i)%4);paint(.016,{});
+        action('KeyE');paint(.016,{});action('KeyR');
+     }
+     for(const line of cq.railTrips){
+        cq.metro.start(line,!!(t%2));paint(.026,{gas:1});
+        action('KeyC');paint(.016,{});action('KeyC');paint(.016,{});
+        action('KeyF');paint(.016,{});
+     }
+     mission.warp('hongya');cq.setTime(0);g.view=0;paint(.016,{});
      g.paused=true;
-   },{t,stalls});await sample('tour'+t);
+   },{t,stalls,stops});await sample('tour'+t);
  }
  {
    for(const quality of [1,2,1,2,0,1,0]){

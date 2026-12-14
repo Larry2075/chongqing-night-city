@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {mode} from './sun.js';
-import {carPosition} from './vehicle-state.js';
+import {carPosition,driver} from './vehicle-state.js';
 
 export const reflection={value:null};
 export const reflectCity={value:0};
@@ -9,6 +9,7 @@ export const reflectCity={value:0};
 export function carReflection(R,scene,mobile,exclude){
  const buffer=new T.WebGLCubeRenderTarget(mobile?64:112,{generateMipmaps:false,
    minFilter:T.LinearFilter,magFilter:T.LinearFilter});
+ buffer.sequentialFaces=true;
  // Negative FOV and the per-face basis match WebGL cube sample orientation.
  const probe=new T.CubeCamera(.097,416,buffer);
  probe.coordinateSystem=R.coordinateSystem;probe.updateCoordinateSystem();
@@ -26,7 +27,9 @@ export function carReflection(R,scene,mobile,exclude){
     index=mode.value;
     probe.position.copy(carPosition);last.copy(probe.position);probe.position.y+=.39;
     probe.updateMatrixWorld();
-    for(const obj of exclude)if(obj.visible){masked.push(obj);obj.visible=false;}
+    // The glass can see the inside of a tunnel, even though the river
+    // probe and an above-ground paint reflection can safely omit it.
+    for(const obj of exclude)if(obj.visible&&!(driver?.tunnel&&obj.userData.boreWall)){masked.push(obj);obj.visible=false;}
     R.setClearColor(0x000000,0);
     let count=reset?6:1;
     while(count-->0){

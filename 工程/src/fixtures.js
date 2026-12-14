@@ -71,7 +71,7 @@ function materialFor(styles){
   const rows=new Uint16Array(styles.size*12);
   for(const [m,id] of styles){
     const c=m.color,e=m.emissive,s=m.specular,p=m.emissiveIntensity;
-    rows.set([c.r,c.g,c.b,m.shininess,e.r*p,e.g*p,e.b*p,0,s.r,s.g,s.b,0].map(half),id*12);
+    rows.set([c.r,c.g,c.b,m.shininess,e.r*p,e.g*p,e.b*p,0,s.r,s.g,s.b,m.name==='bridgeEnamel'?1:0].map(half),id*12);
   }
   const paint=new T.DataTexture(rows,3,styles.size,T.RGBAFormat,T.HalfFloatType);
   paint.needsUpdate=true;
@@ -84,6 +84,7 @@ function materialFor(styles){
       uniform highp sampler2D frames;
       varying vec3 lit;
       varying vec2 rim;
+      flat varying vec2 plates;
       ${skewFaces}
       void main(){
         int id=int(frameId),end=(id&1);
@@ -100,7 +101,15 @@ function materialFor(styles){
         int row=int(axisX.w);
         vec4 base=texelFetch(paint,ivec2(0,row),0);
         vec3 bulb=texelFetch(paint,ivec2(1,row),0).rgb;
-        vec3 spec=texelFetch(paint,ivec2(2,row),0).rgb;
+        vec4 surface=texelFetch(paint,ivec2(2,row),0);
+        vec3 spec=surface.rgb;
+        plates=vec2(0.);
+        if(surface.a>.5){
+          // A face keeps its world-space scale even on slanted steelwork.
+          float u=length(normal.x>.5?axes[2]:axes[0]);
+          float v=length(normal.y>.5?axes[2]:axes[1]);
+          if(min(u,v)>.124&&max(u,v)>.263)plates=vec2(u,v);
+        }
         vec3 key=normalize(vec3(-150.,230.,80.)),fill=normalize(vec3(67.,21.,-150.));
         float moon=max(0.,dot(n,key)),bounce=max(0.,dot(n,fill));
         float shine=pow(max(.0,dot(n,normalize(eye+key))),base.w);
@@ -116,12 +125,44 @@ function materialFor(styles){
       }`,
     fragmentShader:`
       varying vec2 rim;
+      flat varying vec2 plates;
       varying vec3 lit;
       void main(){
         vec2 fw=max(fwidth(rim),vec2(.00001));
         vec2 lip=1.-smoothstep(vec2(0.),.007+fw,min(rim,1.-rim));
         lip*=1.-smoothstep(vec2(.017),vec2(.090),fw);
-        gl_FragColor=vec4(lit*(1.+.32*max(lip.x,lip.y)),1.);
+        vec3 colour=lit*(1.+.32*max(lip.x,lip.y));
+        if(plates.x>0.){
+          // Rolled edges, splice plates and rows of round fasteners.
+          // Work along the long axis, never stretch a detail to fit a span.
+          vec2 len=plates.x<plates.y?plates:plates.yx;
+          vec2 xy=(plates.x<plates.y?rim:rim.yx)*len;
+          vec2 pixel=(plates.x<plates.y?fw:fw.yx)*len;
+          float end=min(xy.y,len.y-xy.y);
+          float d=min(xy.x,len.x-xy.x);
+          float edge=min(.039,len.x*.108);
+          float width=max(.002,pixel.x*.53);
+          float roll=1.-smoothstep(edge-width,edge+width,d);
+          float bead=1.-smoothstep(.002,.007+width,abs(d-edge));
+          float soft=smoothstep(.0,min(.72,.193*len.y),end);
+          float factor=.756+.206*soft+.078*smoothstep(0.,len.x,xy.x);
+          factor+=(-.44*roll+.51*bead)*(1.-smoothstep(.035,.119,pixel.x));
+          float aa=max(pixel.x,pixel.y);
+          if(aa<.078){
+            float run=len.y/max(1.,floor(len.y/4.26+.5));
+            float splice=abs(fract(xy.y/run+.5)-.5)*run;
+            float span=min(.211,.24*run);
+            float join=1.-smoothstep(span-.003-pixel.y,span+.003+pixel.y,splice);
+            float r=length(vec2(abs(fract((xy.x-len.x*.5)/.052+.5)-.5)*.052,abs(abs(splice-span*.69)-.031)));
+            float bolt=(1.-smoothstep(.006,.013+.5*aa,r))*(1.-smoothstep(.009,.036,aa));
+            float seam=1.-smoothstep(.002,.009+pixel.y*.6,abs(splice-span));
+            float seamLight=1.-smoothstep(.002,.008+pixel.y*.6,abs(splice-span+.009));
+            factor+=(-.12*join-.46*seam+.23*seamLight-.42*bolt)*(1.-smoothstep(.025,.078,aa));
+            colour+=vec3(.24,.128,.063)*bolt*(1.-smoothstep(.002,.009,r));
+          }
+          colour*=factor;
+        }
+        gl_FragColor=vec4(colour,1.);
       }`
   });
 }
@@ -253,7 +294,8 @@ export function fixtures(fallback){
         if(near===Infinity){g.instanceCount=0;return;}
         const target=renderer.getRenderTarget();
         const px=near/Math.max(1,(target?.height??renderer.domElement.height)*Math.abs(camera.projectionMatrix.elements[5]));
-        g.instanceCount=counts[px<.081?2:px<.26?1:0];
+        g.instanceCount=camera.userData.riverReflection?
+          counts[px<.017?2:px<.057?1:0]:counts[px<.081?2:px<.26?1:0];
       };
       scene.add(mesh);
     }

@@ -2,8 +2,11 @@ import {bankDistance,inside,geo} from './geography.js';
 import {metres,angle,clamp,damp} from './ground.js';
 import {routes} from './scenic-roads.js';
 import {ports,mooring} from './harbours.js';
-import {bridgeZ,riverwalks} from './river-route.js';
-import {bridgeLandmarks} from './bridge-details.js';
+import {mooredHalls} from './pontoon-plan.js';
+import {bridgeZ,riverwalks,lowerQuay} from './river-route.js';
+import {huangPiers,beamAxis} from './haunch.js';
+import {archPiers,archToes} from './arch-plan.js';
+import {stayPlan} from './twin-plan.js';
 import {vesselTrack,fleet} from './cruisers.js';
 import {UNIT,NORTH_SCALE,EAST_SCALE} from '../data/site-survey.js';
 
@@ -17,8 +20,8 @@ for(const p of ports){
  rect(p.cx,p.cz,p.rotation,p.span+.034,p.depth+.146);
  strip(p.flight[0],p.flight.at(-1),.829);
 }
-for(const [cx,cz,w] of [[278,238,14],[296,228,17]])rect(cx,cz,-.25,w*.5,2.176);
-strip({x:290,z:192},{x:290,z:222},2.12);
+for(const [cx,cz,w,angle] of mooredHalls)rect(cx,cz,angle,w*.5,2.176);
+strip({x:290,z:202.25},{x:290,z:222},2.12);
 strip({x:290,z:222},{x:283,z:232},2.96);
 strip({x:283,z:232},{x:274,z:236},2.96);
 const brace=(line,i,j,d)=>{
@@ -28,14 +31,16 @@ const brace=(line,i,j,d)=>{
  }
 };
 brace(riverwalks.nanan,5,11,1.235);
-brace(riverwalks.yuzhong,22,24,1.116);
-for(const [sites,axis,w] of [[bridgeLandmarks.qiansimen.pylons,Math.atan2(-.40226658,1),4.8],
-   [bridgeLandmarks.dongshuimen.pylons,Math.atan2(263.028,-77.508),4.7]]){
- for(const [x,z] of sites)for(const k of [-w,w])rect(x+Math.cos(axis)*k,z-Math.sin(axis)*k,axis,1.755,2.852);
+brace(riverwalks.yuzhong,22,riverwalks.yuzhong.length-1,1.116);
+brace(lowerQuay,5,7,.925);
+for(const east of [false,true]){
+ const {ax,az,towers,half}=stayPlan(east);
+ for(const {x,z} of towers)for(const o of [-half,half])
+   rect(x-az*o,z+ax*o,Math.atan2(ax,az),1.595,2.991);
 }
-for(const x of [-111,-48,157,235,271])rect(x,bridgeZ(x),0,4.23,7.026);
-for(const s of [12,73.8,161.3,248.8,336.3,391.3]){
- for(const side of [-2.62,2.62]){
+archPiers.forEach((x,i)=>rect(x,bridgeZ(x),0,...archToes[i]));
+for(const s of huangPiers){
+ for(const side of [-beamAxis,beamAxis]){
    const p=routes.crossing.sample(s,side);rect(p.x,p.z,p.heading,1.865,2.231);
  }
 }

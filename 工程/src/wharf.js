@@ -28,21 +28,34 @@ export function harbours({mat,box,beam,district,panel}){
        for(let i=0;i<n;i++){
          const s=(i+.5)*len/n;
          part(s,0,-.045,width-.083,.089,len/n+.004,i%4===0?tile:stone);
-         if(i%5===0)part(s,0,.003,width-.187,.013,.023,warm);
+         district.treads.box(...t(s,0,-.0005),width-.083,len/n+.004,phi);
+         if(i%5===0){
+           part(s,0,.003,width-.187,.013,.023,warm);
+           district.treads.box(...t(s,0,.0095),width-.187,.023,phi);
+         }
        }
      }else{
        sloped(0,-.052,width-.084,.107,tile);
        for(let i=.184;i<len;i+=.284)part(i,0,.004,width-.105,.016,.021,rib);
      }
-     const run=j===1&&points===ports[0].flight?2.279:len;
+     const mouth=j===1&&points===ports[0].flight?2.279:len;
+     const junction=points[0]===ports[1].trail[0]&&j===points.length-1;
+     if(junction){
+       // Shared landing. The paired rails turn toward the pontoon, but
+       // pedestrians must also be able to exit onto the promenade.
+       box(2.234,.182,1.794,stone,273.875,3.421,181.711,.0);
+       district.terrain([[272.758,180.814],[274.992,180.814],[274.992,182.608],[272.758,182.608]],3.512);
+     }
      for(const sign of [-1,1]){
        const u=(width/2-.038)*sign;
+       const from=points===ports[1].flight&&j===1&&sign>0?1.152:0;
+       const run=junction&&sign>0?mouth-1.038:mouth;
        const link=(s,e,h,w,m,off=0)=>beam(t(s,u+off,h),t(e,u+off,h),w,m);
-       for(const [h,w,m] of [[-.086,.138,rib],[.019,.072,cream],[.147,.018,silver],[.246,.021,rib],[.365,.044,brass]])link(0,run,h,w,m);
-       link(0,run,-.119,.032,warm,.072*sign);
-       const posts=Math.ceil(run/.909);
+       for(const [h,w,m] of [[-.086,.138,rib],[.019,.072,cream],[.147,.018,silver],[.246,.021,rib],[.365,.044,brass]])link(from,run,h,w,m);
+       link(from,run,-.119,.032,warm,.072*sign);
+       const posts=Math.ceil((run-from)/.909);
        for(let i=0;i<=posts;i++){
-         const s=i*run/posts,lamp=i%5===0;
+         const s=from+i*(run-from)/posts,lamp=i%5===0;
          part(s,u,.169,.042,.371,.046,rib);
          if(lamp)part(s,u,.292,.057,.056,.097,warm);
        }
@@ -55,7 +68,7 @@ export function harbours({mat,box,beam,district,panel}){
          link(0,run,-.496,.067,sea);
        }
        const w=u-sign*.061;
-       solid([t(0,w),t(0,u),t(run,u),t(run,w)],Math.min(a.y,b.y)-.04,Math.max(a.y,b.y)+.49);
+       solid([t(from,w),t(from,u),t(run,u),t(run,w)],Math.min(a.y,b.y)-.04,Math.max(a.y,b.y)+.49);
      }
      if(j+1<points.length&&b.y>.63||len>6){
        const n=Math.ceil(len/8.64);
@@ -152,6 +165,8 @@ export function harbours({mat,box,beam,district,panel}){
      box(.068,1.57,.077,sea,ax+s*.804*dz,ay+.785,az-s*.804*dx,yaw);
    }
    box(2.07,.458,.112,sea,ax,ay+1.423,az,yaw);
+   box(2.148,.04,.147,brass,ax,ay+1.189,az,yaw);
+   panel(p.label+'码头',ax+dx*.062,ay+1.42,az+dz*.062,1.95,.4,{angle:yaw,bg:'#135566',fg:'#fff6de',subtitle:p.call+'   ·   0'+(1+p.i)});
    box(2.09,.044,.171,warm,ax,ay+1.67,az,yaw);
    panel('快艇登船口',ax-dx*.062,ay+1.42,az-dz*.062,1.95,.4,{angle:Math.PI+yaw,bg:'#165c5e',fg:'#fff4d2',subtitle:'RIVER   ·   '+p.call});
  }

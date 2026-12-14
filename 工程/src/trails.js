@@ -34,7 +34,8 @@ export const stationAccess=cableStops.map(stop=>{
  return [s,board(back-.12),board(back+.51),place];
 });
 export function approach(from,to,car){
- const line=to.levelGoal==null?to.trail:marketWay(from,to.levelGoal)||to.trail;
+ const boarding=to.lift&&from.y<to.lift.high-.5;
+ const line=to.lift&&!boarding?to.exit:to.levelGoal==null?to.trail:marketWay(from,to.levelGoal)||to.trail;
  if(!line)return;
  // Find the nearest point including height. A low river path can run
  // directly below the upper landing at exactly the same map coordinates.
@@ -85,6 +86,7 @@ export function approach(from,to,car){
  }
  if(best>.076)add(join);
  for(let i=start;i<line.length;i++)add(line[i]);
- add(to);
- return {points:path,guide:guide||to,distance:range,walking:true,direct:false};
+ if(!boarding)add(to);
+ else range+=metres(0,0,to.lift.high-to.lift.low)+metres(to.x-to.lift.x,to.z-to.lift.z);
+ return {points:path,guide:guide||(boarding?to.lift:to),distance:range,walking:true,direct:false};
 }

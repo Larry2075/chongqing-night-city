@@ -55,6 +55,41 @@ if(day>.5){
  vec3 cornice=mix(vec3(.172,.138,.117),vec3(.333,.355,.36),scheme);
  vec3 wall=mix(plaster,alloy,office);
  wall*=.772+.22*up+.15*columnKey+.13*flute*modular;
+ if(domestic){
+   // Inferred infill, fired brick and small ceramic tiles. Deep weather
+   // bands vary independently of the building code and window pattern.
+   vec2 uv=bay*vec2(11.7,22.);
+   uv.x+=.5*mod(floor(uv.y),2.);
+   float mixKey=fract(seed*.3981);
+   float rain=hash(vec2(floor(bay.x*41.),seed+377.));
+   float fade=1.-smoothstep(.014,.074,max(fw.x,fw.y));
+   vec2 join=abs(fract(uv)-.5);
+   float seam=smoothstep(.442,.486,max(join.x,join.y));
+   vec3 block=vec3(.282,.125,.068)*(.557+.513*mixKey+.293*hash(floor(uv)));
+   block=mix(block,vec3(.271,.236,.216),seam*.81*fade);
+   if(floors>10.){
+     // Paired runs of stone piers and recessed balcony bays on the two
+     // river-facing compounds. Continue the colour blocks at long range.
+     float rib=max(1.-smoothstep(.13,.31,endDist),band(f.x-.97,.078,fw.x));
+     float belt=max(band(f.y-.119,.049,fw.y),1.-smoothstep(.002,.111,roofDist));
+     float pier=step(.79,columnKey);
+     vec3 tile=mix(vec3(.325,.238,.168),vec3(.56,.484,.393),.33+.67*mixKey);
+     wall=tile*mix(.79,1.,up)*(.73+.27*modular);
+     wall=mix(wall,vec3(.198,.159,.126),.71*pier);
+     wall=mix(wall,vec3(.601,.531,.425),max(rib,belt)*.79*detailWide);
+     wall*=.772+.228*smoothstep(.82,2.15,bay.y);
+     wall*=1.-seam*.096*fade;
+   }else if(mixKey<.24)wall=mix(wall,block,.94);
+   else if(mixKey<.54){
+     wall=mix(wall,vec3(.501,.462,.319),.35);
+     wall*=1.-seam*.19*fade;
+   }else if(mixKey<.748)wall=mix(wall,vec3(.09,.151,.147),.415);
+   else wall=mix(wall,vec3(.122,.114,.102),.374);
+   float splash=(.064+.225*rain+.217*modular)*max(1.-smoothstep(.0,.82,bay.y),1.-smoothstep(.0,.35,roofDist));
+   wall*=1.-splash-.131*step(.54,rain)*band(f.y-.125,.078,fw.y)*detail;
+   float border=max(band(f.x-.96,.042,fw.x),band(f.y-.923,.032,fw.y));
+   wall=mix(wall,plaster*.71,.46*border*detail);
+ }
  if(type>4.5){
    float fin=band(fract(bay.y*8.)-.5,.32,fw.y*8.);
    gl_FragColor=vec4(alloy*(.53+.61*fin),1.);return;
@@ -72,6 +107,11 @@ if(day>.5){
    wall+=vec3(.143,.165,.157)*pillar*detailWide;
  }
  vec2 span=mix(vec2(.315+.085*balcony+.061*hotel,.312+.040*hotel),vec2(.481,.401+.074*float(type==2.)),office);
+ if(domestic){
+   span.x=clamp(span.x+modular*.112-.074,.173,.424);
+   span.y=clamp(span.y-.065+.068*id,.247,.348);
+   if(floors>10.)span+=vec2(.024,.045);
+ }
  span.x-=blank*.164;
  if(terracotta){
     float floorStrip=band(f.y-.17,.051,fw.y);
@@ -81,7 +121,7 @@ if(day>.5){
     wall=mix(vec3(.461,.154,.071)*(.87+.21*room),vec3(.801,.766,.649),trim);
     wall*=1.-detail*.137*band(fract(bay.y*13.)-.5,.044,fw.y*13.);
  }
- span=mix(span,vec2(.44,.429),pedestal*.92);
+ if(!domestic||shop)span=mix(span,vec2(.44,.429),pedestal*.92);
  vec2 pos=f-vec2(.497,.53);
  float px=band(pos.x,span.x,fw.x),py=band(pos.y,span.y,fw.y);
  float aperture=mix(4.*span.x*span.y,px*py,detailWide);
@@ -118,7 +158,7 @@ if(day>.5){
  rail=max(rail,band(fract(bay.x*7.)-.5,.06,fw.x*7.)*step(pos.y,-.16));
  c=mix(c,vec3(.094,.097,.093),rail*balcony*detail);
  // Air conditioning condensers and their small cast shadows.
- if(office<.5&&detail>.0&&room>.53){
+ if(!domestic&&office<.5&&detail>.0&&room>.53){
    vec2 q=(f-vec2(.715,.119))*vec2(4.5,7.1);
    vec2 shadow=q+vec2(.115,.25);
    c*=1.-.42*step(max(abs(shadow.x),abs(shadow.y)),.54)*detail;
@@ -126,6 +166,41 @@ if(day>.5){
    vec3 unit=plaster*1.221*(1.-.34*step(.348,-q.y));
    unit*=1.-smoothstep(-.34,-.298,-length(q+vec2(.083,0.)))*(.57+.24*line);
    c=mix(c,unit,detail*panel);
+ }
+ if(domestic){
+   vec2 r=abs(pos)-span;
+   float reveal=band(max(r.x,r.y)-.016,.013,max(fw.x,fw.y));
+   float grate=band(fract(bay.x*11.)-.5,.057,fw.x*11.);
+   float pair=band(abs(f.y-.471)-.132,.009,fw.y);
+   float grille=max(grate,pair)*step(.68,modular)*aperture;
+   c=mix(c,mix(vec3(.061,.053,.042),vec3(.373,.362,.314),id),
+     max(grille,.881*reveal)*detail);
+   float muntin=band(abs(f.x-.5)-.166,.008,fw.x)*step(.63,scheme);
+   c=mix(c,vec3(.186,.195,.19),muntin*aperture*detail);
+   // Ground-floor shutters and stairwell glazing sit behind the jambs.
+   if(shop&&bay.y<1.&&width>=2.){
+     float leaf=band(f.x-.50,.363,fw.x)*band(f.y-.378,.378,fw.y);
+     float transom=band(f.y-.623,.012,fw.y);
+     float handle=band(abs(f.x-.5)-.051,.009,fw.x)*band(f.y-.356,.067,fw.y);
+     float stepStone=band(f.y-.039,.041,fw.y);
+     float slat=band(fract(f.y*36.)-.5,.156,fw.y*36.);
+     float edging=band(abs(f.x-.5)-.349,.014,fw.x);
+     vec3 base=wall;
+     vec3 entry=mix(vec3(.058,.083,.102),glass,step(.201,f.y));
+     entry=mix(entry,vec3(.052,.043,.036),max(edging,max(transom,band(f.x-.5,.012,fw.x))));
+     entry+=vec3(.475,.453,.361)*handle;
+     vec3 shutter=mix(vec3(.111,.126,.126),vec3(.325,.268,.173),step(.46,id))*(.738+.23*slat);
+     shutter*=1.-.47*edging;
+     bool portal=cell.x==floor(width*mod(seed*73.,256.)/256.);
+     vec3 infill=portal?entry:mix(shutter,glass,step(.6,modular));
+     base=mix(wall*.78,infill,leaf);
+     float over=band(f.y-.846,.076,fw.y);
+     vec3 trim=mix(vec3(.039,.107,.099),vec3(.312,.062,.025),step(.5,scheme));
+     base=mix(base,trim*(.85+.16*room),over);
+     base+=.071*band(f.y-.904,.007,fw.y);
+     base=mix(base,vec3(.155,.151,.152),stepStone);
+     c=mix(c,base,detail);
+   }
  }
  c=mix(c,alloy,(.39*corner+.29*top)*detailWide);
  c*=.664+.332*smoothstep(.0,.356,up);

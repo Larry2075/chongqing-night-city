@@ -89,7 +89,7 @@ let enabled=false;
 export function enableChannels(value){enabled=value;}
 // RGTC2 interleaves one independent eight-byte block per channel.
 // Keeping both scalar fields together also preserves a single sampler.
-export function encodeChannel(src,w,h,mips=true,nc=1,flip=false){
+export function encodeChannel(src,w,h,mips=true,nc=1,flip=false,owned=false){
  const levels=[],pixels=new Uint8Array(16);
  for(;;){
    const data=new Uint8Array(Math.ceil(w/4)*Math.ceil(h/4)*8*nc);
@@ -122,12 +122,14 @@ export function encodeChannel(src,w,h,mips=true,nc=1,flip=false){
    levels.push({width:w,height:h,data});
    if(!mips||w===1&&h===1)break;
    const a=Math.max(1,w>>1),b=Math.max(1,h>>1);
-   const small=new Uint8Array(a*b*nc),step=w===1?0:nc,line=h===1?0:w*nc;
+   // Each output lies at or behind its first input. Once the base
+   // level has been encoded a private input can store every smaller level.
+   const small=owned?src:new Uint8Array(a*b*nc),step=w===1?0:nc,line=h===1?0:w*nc;
    for(let j=0,k=0;j<b;j++)for(let i=0;i<a;i++)for(let ch=0;ch<nc;ch++){
      const u=2*(j*w+i)*nc+ch;
      small[k++]=(src[u]+src[u+step]+src[u+line]+src[u+step+line]+2)>>2;
    }
-   if(levels.length>1)releaseScratch(src);
+   if(!owned&&levels.length>1)releaseScratch(src);
    src=small;w=a;h=b;
  }
  return levels;
@@ -135,7 +137,7 @@ export function encodeChannel(src,w,h,mips=true,nc=1,flip=false){
 export function channel(src,w,h,mips=true,nc=1,flip=false){
  let t;
  if(enabled&&!(w%4||h%4)){
-   t=new T.CompressedTexture(encodeChannel(src,w,h,mips,nc,flip),w,h,nc===1?T.RED_RGTC1_Format:T.RED_GREEN_RGTC2_Format);
+   t=new T.CompressedTexture(encodeChannel(src,w,h,mips,nc,flip,true),w,h,nc===1?T.RED_RGTC1_Format:T.RED_GREEN_RGTC2_Format);
    releaseScratch(src);
    t.onUpdate=()=>{for(const level of t.mipmaps){releaseScratch(level.data);level.data=null;}t.onUpdate=null;};
  }else{

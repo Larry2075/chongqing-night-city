@@ -1,3 +1,4 @@
+import {focusName} from './wfc-plan.js';
 import {walkingPlace} from './visits.js';
 import {drawMap,distanceLabel,region} from './city-map.js';
 import {metres,clamp} from './ground.js';
@@ -107,10 +108,11 @@ export function dashboard(g,m,p,floor,action){
  g.hintUntil=19;
  function keys(){
    const a=g.foot;
-   const token=(g.boat?'boat':a?'walk':'drive')+Number(!!g.help)+Number(!!g.job)+g.save.model+Number(!!g.pad);
+   const token=(g.train?'train':g.boat?'boat':a?'walk':'drive')+Number(!!g.help)+Number(!!g.job)+g.save.model+Number(!!g.pad);
    if(token!==seenHint){
      seenHint=token;
-     hints.innerHTML=g.pad?
+     hints.innerHTML=g.train?(g.pad?key('RT / LT','加速 / 制动')+key('X','视角')+key('Y','离开'):
+        key('W / S','加速 / 制动')+key('C','视角')+key('F','离开')+key('L','轨道')):g.pad?
        key(a?'L':'RT / LT',a?'移动':'油门 / 刹车')+key('B',a?'跳跃':'手刹')+key('Y',g.boat?'上岸':a?'上车':'下车')+key('X','视角')+key('A','互动')+key('≡','地图')+
        (a||g.boat||g.job?'':key('↑','换车')):
        g.boat?key('WASD','驾驶')+key('⇧','加速')+key('空格','减速')+key('E','靠岸')+key('C','视角')+key('M','码头'):(a?key('WASD','移动')+key('⇧','奔跑')+key('空格','跳跃')+key('← →','转身'):key('WASD','驾驶')+key('空格','手刹'))+
@@ -137,8 +139,9 @@ export function dashboard(g,m,p,floor,action){
    if(stamp&&stamp<g.time){stamp=0;notices.classList.remove('show');}
    if(!g.touch)keys();
    dial.hidden=g.foot||cab;
+   id('miniPanel').hidden=!!g.train&&g.view===0&&!g.touch;
    id('minimap').hidden=(cab||g.boat&&g.view===2)&&!g.touch&&innerWidth/innerHeight>1.29&&Math.abs(g.orbit)<.393;
-   id('crosshair').hidden=!(g.foot&&g.view&&!g.ride&&!g.seat&&!g.dining);
+   id('crosshair').hidden=!(g.foot&&g.view&&!g.train&&!g.ride&&!g.seat&&!g.dining&&!g.elevator);
    if(!g.foot&&!cab){
       const kmh=Math.round(Math.abs(a.speed)*3.6),rpm=Math.round(20*rev(a))/20;
       const token=kmh+' '+rpm+' '+a.gear+' '+(a.brake>.55)+' '+Math.trunc(a.travel/10)+' '+!!g.boat;
@@ -146,18 +149,24 @@ export function dashboard(g,m,p,floor,action){
    }
    if(!g.redraw&&g.time-last<.071&&g.time>=last&&g.foot===stood)return;
    g.redraw=false;last=g.time;stood=g.foot;
-   const heading=g.foot?p.yaw:a.heading;
-   const zoom=g.boat?.654-.202*Math.min(1,Math.abs(a.speed)/30):g.foot?2.98:1.212-Math.min(1,Math.abs(m.speed)/36)*.409;
-   const aim=g.aim,route=g.path;
-   drawMap(c,{w,h,x:a.x,z:a.z,yaw:g.foot?p.yaw:g.yaw,scale:zoom,player:a,heading,
-     home:g.foot?m:null,aim,route,cars:!g.boat,boat:!!g.boat,foot:g.foot,save:g.save});
-   g.mapTime=g.time;
+   const heading=g.train?g.train.azimuth:g.foot?p.yaw:a.heading;
    const place=g.foot?floor.info(p.x,p.z,p.y):m;
-   const spot=g.foot&&walkingPlace(p);
-   const name=g.boat?g.landing?.label||'江岚快艇':g.dock?g.dock.label+'码头':g.ride?'长江索道':g.platform?g.platform.name+'站':spot?.label||place.name;
-   const zone=g.boat?a.z>0&&a.z<277&&a.x<295?'嘉陵江':'长江':g.dock?g.dock.zone:g.ride?'长江':spot?.zone||region(place.road?.id,place.s);
+   const zoom=(place.ring||place.name?.startsWith('朝天门隧道 ·'))&&!g.boat?(g.foot?4.32:3.07-.816*Math.min(1,Math.abs(m.speed)/26)):g.train?1.17:g.boat?.654-.202*Math.min(1,Math.abs(a.speed)/30):g.foot?2.98:1.212-Math.min(1,Math.abs(m.speed)/36)*.409;
+   const aim=g.aim,route=g.train?.preview||g.path;
+   drawMap(c,{w,h,x:a.x,z:a.z,yaw:g.foot?heading:g.yaw,scale:zoom,player:a,heading,
+     home:g.foot&&!g.train?m:null,aim,route,cars:!g.boat,boat:!!g.boat,foot:g.foot,save:g.save});
+   g.mapTime=g.time;
+   const spot=g.foot&&!place.ring&&walkingPlace(p);
+   const name=g.train?g.train.site.label:g.boat?g.landing?.label||'江岚快艇':g.dock?g.dock.label+'码头':g.ride?'长江索道':g.platform?g.platform.name+'站':g.elevator?.name?.split(' · ').at(-1)||spot?.label||place.name;
+   const zone=place.name?.startsWith('朝天门隧道')?'渝中区':place.ring&&!g.boat?'渝中地下':g.train?g.train.site.zone:g.boat?a.z>0&&a.z<277&&a.x<295?'嘉陵江':'长江':g.dock?g.dock.zone:g.ride?'长江':spot?.zone||(!g.foot&&place.type?['','越野 · 泥土','越野 · 草地','越野 · 砂石'][place.type]:'')||region(place.road?.id,place.s);
    g.walkName=name;
-   say(where.querySelector('strong'),name);say(where.lastChild,zone);
+   const shown=g.touch&&name?.startsWith('对山立交')?name.replace('立交 · ','往').replace('方向',''):name;
+   if(g.seat?.q.scope){
+      say(where.querySelector('strong'),focusName(p,g.view)||'会仙楼望远镜');
+      say(where.lastChild,g.view?'3.4 ×':'6.9 ×');
+   }else{
+      say(where.querySelector('strong'),shown);say(where.lastChild,zone);
+   }
    nav.hidden=!aim;
    if(aim){
       const dest=route?.guide||aim;

@@ -1,6 +1,11 @@
+import {pierClear} from './harbours.js';
+import {onParkWay} from './park-grid.js';
+import {dongClear} from './dong-plan.js';
+import {civicDeck} from './plaza-plan.js';
+import {theatreGarden} from './theatre-terrace.js';
 import {localX,localDepth} from './market-route.js';
-import {bankDistance,nearestWalk,terrainHeight,inside,geo,vegetation} from './geography.js';
-import {eachStreet,secondary} from './ground.js';
+import {bankDistance,nearestWalk,inside,geo,vegetation} from './geography.js';
+import {eachStreet,streetClear} from './ground.js';
 import {roadAt} from './scenic-roads.js';
 import {streetTrees,gardenCell as cell,reservedBeds} from './plantings.js';
 import {ropeAxis as cable,ropePoint} from './rope-route.js';
@@ -16,6 +21,7 @@ export function innerGardens({box,mat,district}){
   const line=(x,z)=>(z-cable.z)*dx-(x-cable.x)*dz;
   const occupied=reservedBeds();
   function garden(x,z,rx,method,angle=0){
+    if(theatreGarden(x,z)||civicDeck(x,z)||onParkWay(x,z,.78*rx))return;
     if(x> -198.1&&x< -165.2&&z> -99.72&&z< -36.81||x> -233.2&&x< -228.9&&z< -17&&z> -26)return;
     if(x>-39&&x<52&&z> -29&&z<37){
       const u=localX(x,z),v=localDepth(x,z);
@@ -29,8 +35,8 @@ export function innerGardens({box,mat,district}){
     if(foot&&foot.distance<2.46)return;
     const road=roadAt(x,z);
     if(road&&road.distance<road.r.widthAt(road.at)*.5+1.77+rx*.47)return;
-    const y=terrainHeight(x,z),street=secondary(x,z,y,method===1?.425:.784);
-    if(y<1.06||street&&street.height>y-.48&&street.height<y+4.6)return;
+    const y=district.soil.height(x,z)??0;
+    if(y<1.06||!streetClear(x,z,y-.48,y+1.2,method===1?.481:.782))return;
     if(district.blocked(x,y+.42,z,.33+rx*.14))return;
     let h=method?1.24+rx*.77+random()*.46:rx*.463;
     const lateral=Math.abs(line(x,z));
@@ -47,13 +53,15 @@ export function innerGardens({box,mat,district}){
        }
     }
     if(district.blocked(x,y+h,z,rx*.69))return;
+    if(!streetClear(x,z,y+Math.max(.08,h-rx*1.21-1.83),y+h+rx*1.15+.61,rx*1.04+.092))return;
     occupied.add(key);
-    const ry=rx*(.74+random()*.32);
-    streetTrees.push({x,y:y+h,z,rx,ry,rz:rx*(.79+random()*.38)});
+    const ry=rx*(.74+random()*.32),rz=rx*(.79+random()*.38);
+    if(!dongClear(x,z,Math.max(rx,rz))||!pierClear(x,z,Math.max(rx,rz)))return;
+    if(!streetTrees.push({x,y:y+h,z,rx,ry,rz}))return;
     if(!method)return;
     const width=.078+rx*.033;
     box(width,h+.71,width,bark,x,y+h*.5-.235,z,angle);
-    if(method===1&&Math.abs(terrainHeight(x+.58,z)-y)<.116&&Math.abs(terrainHeight(x,z+.55)-y)<.105){
+    if(method===1&&Math.abs(district.soil.height(x+.58,z)-y)<.116&&Math.abs(district.soil.height(x,z+.55)-y)<.105){
        box(.658,.437,1.28,stone,x,y-.078,z,angle);
        box(.575,.062,1.22,soil,x,y+.132,z,angle);
        const u=Math.sin(angle),v=Math.cos(angle);
@@ -72,7 +80,7 @@ export function innerGardens({box,mat,district}){
       for(let d=random()*interval;d<len;d+=interval){
         const u=d/len,b=sign*(w+.817+.13*random())/len;
         const x=ax+ex*u+ez*b,z=az+ez*u-ex*b;
-        if(Math.abs(terrainHeight(x,z)-ay-(by-ay)*u)>.47)continue;
+        if(Math.abs(district.soil.height(x,z)-ay-(by-ay)*u)>.47)continue;
         garden(x,z,.896+random()*.975,focus||random()<.068?1:2,a);
       }
     }

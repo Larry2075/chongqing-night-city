@@ -1,10 +1,13 @@
+import {underground} from './underground.js';
+import {packStreets} from './ground.js';
+import {plant} from './plantings.js';
 import {arcadePlans} from './arcades.js';
 import {buildRopeway} from './ropeway.js';
 import {buildSquare} from './jiefangbei.js';
 import {streetSigns} from './signs.js';
 import * as THREE from 'three';
 import {buildEscarpment} from './escarpment.js';
-import {spindleTower,bridgeEdgeDetails,bridgeLandmarks,qianStays} from './bridge-details.js';
+import {civilWorks} from './civil.js';
 import { buildDistrict } from './district.js';
 import { buildFrontages } from './frontages.js';
 import {marketStairs} from './market-stairs.js';
@@ -17,6 +20,8 @@ import { coreHeight, CORE_SLOPE, UNIT } from '../data/site-survey.js';
 import { calibratedDistrict, calibrateCoreObjects } from './elevation-model.js';
 
 import {harbours} from './wharf.js';
+import {waterGeometry} from './gailan-shore.js';
+import {riverGarden} from './river-garden.js';
 import {riverPark} from './quay.js';
 // Keep a synchronous entry for build-time geometry checks.
 export function buildChongqing(options){
@@ -60,7 +65,7 @@ export function* assemble({ scene, box, mat, tex, put, rnd, TICK, NOINK, GLOW, L
 
   // Only the handmade timberwork uses the local riverfront frame. The
   // surveyed street, bridge, banks and their elevations stay in world space.
-  box(9800,.6,10400,river,0,-.32,0).userData.worldElevation=true;
+  put(new THREE.Mesh(waterGeometry(),river),0,0,0).userData.worldElevation=true;
   box(71,1.6,4.75,stone,-1,1.47,4.6);
   district.path([[-35,2.28,4.7],[33,2.28,4.7]],4.5);
   district.block(-2,3.145,51.13,.437,2.22,4.11);
@@ -110,8 +115,24 @@ export function* assemble({ scene, box, mat, tex, put, rnd, TICK, NOINK, GLOW, L
   }
   // 2025 municipal archive photo: one orange-red 徐鼎盛 group at the right lower gallery.
   details.shop();
-  panel('嘉滨路',-8,4.22,13.1,2.65,.63,{bg:'#245469',fg:'#eef2e5',subtitle:'JIALINGJIANG BINJIANG LU'});
-  box(.105,2.35,.105,darkWood,-8,3.26,13.04);
+  // The two road-name boards are read from both pavements. A single
+  // centred bracket ends below the casing instead of covering the text.
+  const enamel=mat('#254959'),galvanized=mat('#929693',{metalness:.62});
+  function streetPlate(title,subtitle,x,y,z,w,base){
+    const h=.622,l=y-h*.5-base;
+    box(.198,.161,.194,stone,x,base+.026,z);
+    box(.113,.048,.114,galvanized,x,base+.118,z);
+    box(.066,l,.066,galvanized,x,base+l*.5,z);
+    box(.148,.144,.085,enamel,x,y-h*.5-.061,z);
+    box(w+.036,h+.027,.074,galvanized,x,y,z);
+    box(w+.019,h+.007,.083,enamel,x,y,z);
+    for(const s of [-1,1]){
+      panel(title,x,y,z+.046*s,w,h,{bg:'#175371',fg:'#f1f3ed',subtitle,angle:s<0?Math.PI:0});
+      box(.32,.044,.086,enamel,x+s*.16,y-h*.5-.028,z);
+      for(const edge of [-1,1])box(.031,.028,.013,galvanized,x+edge*(w*.5-.096),y,z+.047*s);
+    }
+  }
+  streetPlate('嘉滨路','JIALINGJIANG BINJIANG LU',-8,4.22,13.04,2.65,2.31);
   panel('洪崖洞',-9,30.62,-19.57,3.48,1.22,{bg:'#361c18',subtitle:'沧白路入口 · 11F',angle:Math.PI});
   for(const x of [-12.45,-5.55]) {
     box(.44,3.8,.55,wood,x,29.36,-19);
@@ -123,8 +144,7 @@ export function* assemble({ scene, box, mat, tex, put, rnd, TICK, NOINK, GLOW, L
   district.block(-9,-17.652,6.6,.49,27.41,30.63);
   details.upperGate();
   pitchedRoof(-9,31.23,-18.98,8.3,3.55,true);
-  panel('沧白路',-12,29.67,-27.7,2.8,.64,{bg:'#245469',fg:'#eef2e5',subtitle:'CANGBAI LU'});
-  box(.104,2.75,.102,darkWood,-12,28.79,-27.74);
+  streetPlate('沧白路','CANGBAI LU',-12,29.67,-27.74,2.8,27.45);
   marketStairs({mat,box,beam,panel,district,details});
   details.finish();
 
@@ -133,33 +153,9 @@ export function* assemble({ scene, box, mat, tex, put, rnd, TICK, NOINK, GLOW, L
   for(const child of scene.children)before.add(child);
   box.localHeights?.(true);
 
-  // Concrete pylons and cable fan. Longitudinal axis turns out across the water.
-  const bx = qiansimenX;
-  const bridgeDeck = 27;
-  const bridgeWidth = 7.8;
-  const start = 12, end = 306;
-  const bridgeAngle = Math.atan(-.40226658);
-  const redSteel = mat('#842d24');
-  const curb=mat('#a4a29a',{emissive:'#ffc44b',emissiveIntensity:.93});
-  const paving=mat('#867e7a');
-  bridgeDistrict.path([[bx(start),bridgeDeck+.25,start],[bx(286),bridgeDeck+.25,286]],bridgeWidth-.15);
-  for(let z=start+2;z<end;z+=4){
-    box(bridgeWidth,.5,4.24,road,bx(z),bridgeDeck,z,bridgeAngle);
-    for(const side of [-1,1]){
-      const px=bx(z)+side*3.8;
-      box(.24,.35,4.2,redLight,px,bridgeDeck-.33,z,bridgeAngle);
-      box(.27,.2,4.36,red,px,bridgeDeck-3,z,bridgeAngle);
-      beam([bx(z-2)+side*3.8,bridgeDeck-.52,z-2],[bx(z+2)+side*3.8,bridgeDeck-2.92,z+2],.22,red);
-      beam([bx(z+2)+side*3.8,bridgeDeck-.52,z+2],[bx(z-2)+side*3.8,bridgeDeck-2.92,z-2],.15,redSteel);
-      if(z<36)continue;
-      if(side!==1||z!==290)box(.13,.114,4.3,curb,px,bridgeDeck+.42,z,bridgeAngle);
-      box(.72,.08,4.31,paving,bx(z)+side*3.41,bridgeDeck+.28,z,bridgeAngle);
-    }
-  }
-  for(const z of [12,138,264]){
-    for(const side of [-1,1])box(1.05,26,1.4,stone,bx(z)+side*3.45,13,z);
-    box(8.25,.6,2.0,stone,bx(z),26.1,z);
-  }
+  // The approaches below use the historical Hongya datum. The structural
+  // deck is built later in survey coordinates, once the soil mesh exists.
+  const bx=qiansimenX,start=12;
   // The approach joins the upper street above the riverfront level.
   const approach = [[39,26.10,-40],[39,26.37,-38.5],[38.5,26.52,-37.5],[37.5,26.73,-36.4],
     [36.5,26.93,-35.5],[35,27.25,-35],[35,27.25,-32],[33.5,27.25,-29.8],
@@ -180,27 +176,25 @@ export function* assemble({ scene, box, mat, tex, put, rnd, TICK, NOINK, GLOW, L
   world();
   before.clear();
   coreObjects.length=0;
-  // Single mapped pylon; create in survey world heights after core calibration.
-  const qianCenter=bridgeLandmarks.qiansimen.pylons[0];
-  const qianAxis=new THREE.Vector2(-.40226658,1).normalize();
-  const deckY=coreHeight(27.25),towerTop=56;
-  spindleTower({put,beam,mat,center:qianCenter,deck:deckY,top:towerTop,axis:qianAxis.toArray(),halfWidth:4.8});
-  qianStays({put,box,beam,mat,bx,qianCenter,deckY,towerTop});
-  bridgeEdgeDetails({box,beam,mat,point:z=>[bx(z),deckY,z],start:0,end:285,halfWidth:3.8});
-
+  const civil=civilWorks({put,district:worldDistrict});
   buildDistrict({mat,box,put,tex,beam,panel,district:worldDistrict,frontages});
   frontages.finish();
   yield 26;
-  buildRivers({mat,box,put,beam,panel,district:worldDistrict,tex,TICK,NOINK,GLOW,scene});
+  buildRivers({civil,mat,box,put,beam,panel,district:worldDistrict,tex,TICK,NOINK,GLOW,scene});
   // The late pass over the shopping district needs just sixteen records.
   const malls=arcadePlans();
   releaseSites?.();
   yield 50;
   buildJiabin({mat,box,put,beam,panel,scene,district:worldDistrict,rnd});
   buildEscarpment({mat,box,put,beam,panel,TICK,district:worldDistrict});
-  buildTransport({scene,box,put,mat,tex,beam,panel,district:worldDistrict,TICK,NOINK});
-  releaseWays?.();
+  underground({civil,scene,box,put,mat,beam,panel,district:worldDistrict});
+  buildTransport({civil,scene,box,put,mat,tex,beam,panel,district:worldDistrict,TICK,NOINK});
+  civil.flush();releaseWays?.();
+  // All street levels must be available before placing roadside trees.
+  packStreets();
+  plant({box,beam,mat,district:worldDistrict});
   yield 64;
+  riverGarden({box,beam,mat,panel,district:worldDistrict});
   riverPark({box,beam,mat,put,panel,district:worldDistrict});
   harbours({box,beam,mat,put,panel,district:worldDistrict});
   buildRopeway({box,beam,mat,put,tex,TICK,panel,district:worldDistrict});

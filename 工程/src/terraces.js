@@ -60,7 +60,7 @@ export function terraces({put,beam,box,mat,district},shader){
  terrace(-155.8,-44.81,-155.8,-29.7,1,0,9.92,24.874);
  terrace(-155.54,-29.71,-155.54,-22.05,1,0,6.83,10.113);
  terrace(-234.22,-37.26,-234.22,-26.36,-1,0,10.2,19.671);
- terrace(-234.22,-26.35,-234.22,-21.06,-1,0,5.7,10.267);
+ terrace(-234.22,-26.35,-234.22,-22.55,-1,0,5.7,10.267);
  const g=new T.BufferGeometry();
  const {center,scale}=gridPosition(g,xyz,128);
  g.setIndex(indices);g.setAttribute('cut',new T.Int16BufferAttribute(data,3));

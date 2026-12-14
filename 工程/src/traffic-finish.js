@@ -101,15 +101,31 @@ export function finish(){
          q.xy=offset+hub;h.xy=spin*h.xy;
       }
       vec3 pos=q;
+      if(form==25.||form==26.){
+        if(tint.w<1.||tint.w>=3.&&tint.w<4.)pos=vec3(0.);
+        tag=form==25.?7.:15.;
+      }
       // Alternate rooflines share the same wheelbase and body panels.
       if(!bus&&(tint.w<1.||(tint.w>=3.&&tint.w<4.))){
         float hat=smoothstep(.316,.473,pos.y);
         float kind=mod(key,4.);
-        if(kind==1.||kind==3.){
-           pos.x-=.103*hat*(1.-smoothstep(-.314,.022,q.x));
-           pos.y+=hat*.037;
-           pos.z*=1.+hat*.031;
-        }else if(kind==2.)pos.y-=hat*.019;
+        float aft=1.-smoothstep(-.301,.045,q.x);
+        if(kind==1.){
+           pos.x-=.195*hat*aft;
+           pos.x-=.115*(1.-smoothstep(-.584,-.44,pos.x))*smoothstep(.332,.386,pos.y)*(1.-hat);
+           pos.y+=hat*.043+smoothstep(.209,.345,pos.y)*.021;
+           pos.z*=1.+hat*.062;
+        }else if(kind==2.){
+           pos.y-=hat*.031;
+           pos.x+=.05*hat*aft;
+        }else if(kind==3.){
+           pos.x-=.105*hat*aft;
+           pos.y+=hat*.024;pos.z*=1.+hat*.042;
+        }
+        if(form>=27.&&form<32.){
+           if((form<=28.&&kind!=1.)||(form>=30.&&kind!=2.)||(form==29.&&kind!=3.))pos=vec3(0.);
+           tag=form==27.?4.:form==28.?2.:form==29.?5.:form==30.?19.:12.;
+        }
       }
       vec4 p=instanceMatrix*vec4(pos,1.);
       mat3 m=mat3(instanceMatrix);
@@ -205,6 +221,14 @@ export function finish(){
         float exposure=max(0.,dot(N,sun));
         c=tint.rgb*(.31+.496*y+.158*N.y+day*exposure*.545)*light;
         c+=env*(.029+.278*f)+spec*.829*day+vec3(.066,.082,.094)*sheen;
+        if(!bus&&!cab){
+           // A black glass roof and upper pillars on the crossover,
+           // a contrasting rocker trim on the fastback.
+           float kind=mod(key,4.);
+           if(kind==1.&&q.y>.455)c=vec3(.009,.012,.017)+env*(.081+.25*f)+.86*spec;
+           if(kind==2.&&q.y<.127)c*=.41;
+           if(kind==3.&&q.y>.465)c=mix(c,env*.48,.488);
+        }
         if(!bus&&abs(q.z)>.274){
            float k=abs(q.x+.069-.035*(q.y-.26));
            float cut=abs(q.x-.385+.074*(1.-smoothstep(.113,.252,q.y)));
@@ -216,7 +240,17 @@ export function finish(){
       }else if(tag<1.5)c=cabin(N,V,R,bus,cab,parked,f,spec);
       else if(tag==2.||tag==21.)c=vec3(.007,.01,.014)+env*(.036+.119*f);
       else if(tag==3.)c=vec3(.013,.014,.015)*(.73+.156*N.y+.264*f);
-      else if(tag==4.)c=vec3(.173,.191,.215)*(.57+sky)+env*.45+spec;
+      else if(tag==4.){
+        c=vec3(.173,.191,.215)*(.57+sky)+env*.45+spec;
+        // Keep the spoke contrast on the small single-face wheel.
+        vec2 h=q.xy-vec2(sign(q.x)*(bus?.498:.514),bus?.114:.122);
+        if(bus)h.x*=2.25/1.48;
+        float l=length(h);
+        if(l<.069&&l>.017&&abs(q.z)>.331&&abs(q.z)<(bus?.367:.346)){
+          float relief=abs(sin(atan(h.x,h.y)*5.));
+          c*=.29+.61*smoothstep(.48,.79,relief);
+        }
+      }
       else if(tag==5.)c=vec3(3.13,3.54,4.09)*(1.-.651*day);
       else if(tag==6.)c=vec3(1.272,.006,.003)*(1.49-.94*day+2.21*brake);
       else if(tag==7.)c=vec3(.018,.124,.089);

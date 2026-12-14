@@ -1,3 +1,6 @@
+import {ringRace,nearPortal,ringGoal,raceLine,exitTarget,exitPath} from './ring-trip.js';
+import {lowerRace,riverRaces,courseGoal,nearbyCourse,coursePlan,leaveTunnel} from './lower-ride.js';
+import {trails,trailPoint} from './offroad.js';
 import {sprint} from './water-directions.js';
 import {courier} from './errands.js';
 import {dispatch} from './taxi.js';
@@ -29,6 +32,10 @@ export const jobs=titles.map(([id,name,stops,goal,drop,intro,recipient,from],ind
  return {id,name,stops,goal,drop,intro,recipient,index,road,s,dir,length,area:a.title,kind:drop?'配送':'竞速'};
 });
 sprint.index=jobs.length;jobs.push(sprint);
+for(const q of trails){q.index=jobs.length;jobs.push(q);}
+lowerRace.index=jobs.length;jobs.push(lowerRace);
+ringRace.index=jobs.length;jobs.push(ringRace);
+for(const q of riverRaces){q.index=jobs.length;jobs.push(q);}
 export const unlock=[0,0,0,0,150,300,600,900];
 export let canSave=true;
 export function loadProfile(){
@@ -60,7 +67,7 @@ export const formatTime=t=>{
  const value=Math.round(t*10);
  return Math.floor(value/600)+':'+(Math.floor(value/10)%60).toString().padStart(2,'0')+'.'+value%10;
 };
-function stop(def,index,drop=false){
+function roadStop(def,index,drop=false){
  const {road,dir,stops}=def,s=drop&&def.id==='south'?359.62:stops[index];
  const end=index===stops.length-1;
  const w=road.widthAt(s)*.5;
@@ -70,12 +77,27 @@ function stop(def,index,drop=false){
  return {...p,road,s,dir,drop,parking:end&&!!def.drop&&!drop,
    finish:end&&!def.drop,label:drop?def.recipient:end?(def.drop?'停车交付':'终点'):'检查点 '+(index+1)};
 }
-export {planPath} from './directions.js';
-import {planPath} from './directions.js';
+import {planPath as streetPlan} from './directions.js';
+export function planPath(a,goal,position,foot=false,force=0){
+ if(!foot&&goal?.road&&!position?.road&&!goal.drop&&a?.name){
+   const via=leaveTunnel(a,goal,streetPlan);
+   if(via)return via;
+ }
+ return streetPlan(a,goal,position,foot,force);
+}
 
 export function activities(g,m,p,floor,teleport,door){
  let lastPath=-1,warpTime=0,release='',oldSeen=null,returnSpot=null;
  const data=g.save;
+ function stop(def,index,drop=false){
+   if(def.circuit)return ringGoal(index);
+   if(def.course)return courseGoal(def,index);
+   if(!def.rough)return roadStop(def,index,drop);
+   const q=trailPoint(def,def.stops[index],floor);
+   q.finish=index+1===def.stops.length;
+   q.label=q.finish?'终点':'越野门 '+(index+1);return q;
+ }
+ const nearTrail=()=>trails.find(t=>Math.abs(m.x-t.path[0][0])<8&&Math.abs(m.z-t.path[0][1])<8);
  const taxi=dispatch(g,m,p,floor,target,clear,persist);
  const runner=courier(g,m,p,taxi.stands,target,clear,persist,door);
  function report(t,s,time){g.notice(t,s,time);}
@@ -98,6 +120,16 @@ export function activities(g,m,p,floor,teleport,door){
    g.chime?.('start');
  }
  function localStart(){
+   if(nearPortal(m)){begin(ringRace,true);return;}
+   if(m.ring){
+     const q=exitTarget(m);
+     if(q)waypoint(q);
+     return;
+   }
+   const run=nearbyCourse(m);
+   if(run){begin(run,true);return;}
+   const trail=nearTrail();
+   if(trail){begin(trail);return;}
    if(g.save.model===1){taxi.order();return;}
    if(g.save.model===2){runner.order();return;}
    const base=jobs.find(k=>k.id===m.id);
@@ -135,8 +167,13 @@ export function activities(g,m,p,floor,teleport,door){
  function transfer(a){
    const elevator=g.elevator;if(!elevator)return false;
    elevator.d+=a;
-   const f=clamp(elevator.d/3.74,0,1);
+   const f=clamp(elevator.d/(elevator.duration||3.74),0,1);
    p.y=elevator.start+(elevator.end-elevator.start)*f*f*(3-2*f);p.x=elevator.x;p.z=elevator.z;p.h=p.vy=p.vx=p.vz=0;
+   // The passenger only crosses the sill once the cabin is level.
+   if(elevator.door&&f>=1){
+     const {x,z,yaw}=elevator.door;
+     p.x=x;p.z=z;p.yaw=yaw;p.pitch=.041;
+   }
    if(f>=1){p.reset=true;g.elevator=null;report(elevator.label,'已抵达',2.1);g.chime?.('stop');}
    return true;
  }
@@ -148,9 +185,9 @@ export function activities(g,m,p,floor,teleport,door){
      if(job?.parked&&!job.errand&&distanceTo(g.aim,p)<4.1){complete();return;}
      const lift=nearLift();if(lift){
        const down=Math.abs(p.y-lift.high)<.75;
-       const glass=lift.id==='kuixing';
-       if(glass){p.yaw=down?2.19:4.18;p.pitch=down?-.293:.163;p.x=lift.x;p.z=lift.z;}
-       g.elevator={glass,x:lift.x,z:lift.z,start:p.y,d:0,end:down?lift.low:lift.high,label:down?lift.lowLabel:lift.highLabel};
+       const glass=lift.glass||lift.id==='kuixing'||lift.id==='crystal';
+       if(glass){p.yaw=lift.yaw??(down?2.19:4.18);p.pitch=lift.yaw?-.197:down?-.293:.163;p.x=lift.x;p.z=lift.z;}
+       g.elevator={id:lift.id,name:lift.name,glass,duration:lift.duration,rotation:lift.rotation,door:down?lift.lowerDoor:lift.upperDoor,x:lift.x,z:lift.z,start:p.y,d:0,end:down?lift.low:lift.high,label:down?lift.lowLabel:lift.highLabel};
        report(lift.name.split(' · ').at(-1),'前往'+g.elevator.label,2.8);g.chime?.('stop');return;
      }
      if(nearCar())door();else report('步行探索','小地图上的黄色小车是你的停车位置。',2.5);
@@ -165,7 +202,20 @@ export function activities(g,m,p,floor,teleport,door){
    localStart();
  }
  function nearCar(){return Math.hypot(p.x-m.x,p.y-m.y,p.z-m.z)<1.68}
- function nearLift(){return floor.district.transfers.find(t=>Math.hypot(p.x-t.x,p.z-t.z)<1.64&&Math.min(Math.abs(p.y-t.high),Math.abs(p.y-t.low))<.76);}
+ function nearLift(){
+   let near,r=1.64*1.64;
+   for(const t of floor.district.transfers){
+     const high=Math.abs(p.y-t.high),low=Math.abs(p.y-t.low);
+     if(Math.min(high,low)>=.76)continue;
+     const door=high<low?t.upperDoor:t.lowerDoor;
+     let d=(p.x-t.x)**2+(p.z-t.z)**2;
+     // Reach the call button from the pavement beside an outboard
+     // elevator. Score the two doors separately on twin installations.
+     if(door)d=Math.min(d,1.653+(p.x-door.x)**2+(p.z-door.z)**2);
+     if(d<r){near=t;r=d;}
+   }
+   return near;
+ }
  function distanceTo(a,b){return metres(a.x-b.x,a.z-b.z,a.y-b.y);}
  function discover(){
    const a=g.boat||(g.foot?p:m);
@@ -182,7 +232,9 @@ export function activities(g,m,p,floor,teleport,door){
    const aim=g.aim;
    if(aim&&(lastPath<0||g.time-lastPath>.118||g.redraw)){
      lastPath=g.time;
-     g.path=planPath(a,aim,m,g.foot,job?.def.dir);
+     const path=job?.def.circuit?raceLine(a,aim,job.index):job?.def.course?coursePlan(a,aim,job):
+       aim.exit?exitPath(a,aim):null;
+     g.path=path||planPath(a,aim,m,g.foot,job?.def.dir);
    }
    discover();
    if(job?.errand)runner.tick(dt);
@@ -193,7 +245,8 @@ export function activities(g,m,p,floor,teleport,door){
      if(job.started)job.elapsed+=dt;
      const dist=distanceTo(aim,a);
      const cross=!g.foot&&Math.abs(m.y-aim.y)<1.11&&Math.abs((m.x-aim.x)*aim.fx+(m.z-aim.z)*aim.fz)<2.72&&
-       (!aim.road||Math.hypot(m.x-aim.x,m.z-aim.z)<aim.road.widthAt(aim.s)*.84+1.);
+       (def.circuit?aim.ring===m.ring&&Math.hypot(m.x-aim.x,m.z-aim.z)<1.701:def.course?Math.hypot(m.x-aim.x,m.z-aim.z)<2.426:def.rough?Math.abs((m.x-aim.x)*aim.fz-(m.z-aim.z)*aim.fx)<3.73:
+        !aim.road||Math.hypot(m.x-aim.x,m.z-aim.z)<aim.road.widthAt(aim.s)*.84+1.);
      if(job.parked){
        if(g.foot&&dist<4.1)g.interact='交付给顾客';
        else if(!g.foot){g.interact='下车交付';g.actionKey='F';}
@@ -208,11 +261,21 @@ export function activities(g,m,p,floor,teleport,door){
      }
      const tail=job.parked?'步行至'+def.recipient:g.aim?.parking?'靠边停车':'检查点  '+job.index+' / '+def.stops.length;
      g.missionText={title:def.name,info:tail+'　·　三星 '+def.goal+' 秒',hint:formatTime(job.elapsed),rush:job.elapsed>def.goal};
-   }else if(aim&&distanceTo(aim,a)<(g.foot?aim.levelGoal!=null?1.83:5.26:14.3)){
+   }else if(aim&&distanceTo(aim,a)<(aim.exit?3.52:g.foot?aim.levelGoal!=null?1.83:5.26:14.3)){
      if(aim.walkTarget){
        report('已到达附近','停车后按 F 下车，步行到'+aim.walkTarget.label,3.74);target(aim.walkTarget);
      }else{report('抵达目的地',aim.label);target(null);}
      g.chime?.('stop');
+   }
+   if(!g.foot&&!g.job&&!g.aim&&Math.abs(m.speed)<1.3){
+     const t=nearTrail();if(t)g.interact='越野计时 · '+t.name;
+     if(nearPortal(m))g.interact='地下竞速 · 洪崖门回环';
+     else if(m.ring){
+       const q=exitTarget(m);
+       if(q)g.interact='导航至'+q.label;
+     }
+     const run=nearbyCourse(m);
+     if(run)g.interact=(run.river?'隧道':'下层')+'竞速 · '+run.name;
    }
    if(g.foot&&!g.interact&&!g.elevator){
      const elevator=nearLift();

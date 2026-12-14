@@ -84,11 +84,11 @@ export function wayfinding(mountActor){
    const terminal=parking||q.drop||q.finish;
    shader.uniforms.pulse.value.set(terminal?'#ffbf4e':'#35f6cb');
    shader.uniforms.weight.value=q.drop?clamp((dist-.11)*3.4,.31,1):1;
-   const height=.69+.078*Math.sin(t*3.21)+Math.min(3.9,.028*dist);
-   const size=clamp(.158+.016*dist,.14,2.32);
+   const height=q.ring||q.river?.738:.69+.078*Math.sin(t*3.21)+Math.min(3.9,.028*dist);
+   const size=q.ring||q.river?.182:clamp(.158+.016*dist,.14,2.32);
    const a=player.x-q.x,b=player.z-q.z,d=Math.hypot(a,b)||1;
    four({x:q.x,y:q.y+height+size,z:q.z},b*size/d,0,-a*size/d,0,size,0,3);
-   const w=state.boat?state.job?8.57:3.31:q.drop||state.foot?.46:state.job?q.road?.loop?.773:1.128:.83;
+   const w=state.boat?state.job?8.57:3.31:q.drop||state.foot?.46:state.job?q.ring?q.ring==='ring'?1.291:.669:q.rough?3.66:q.lower&&q.s<146?.779:q.road?.loop?.773:1.128:.83;
    if(q.drop||!state.job||parking){
      horizontal({...q,y:q.y+.023,pitch:q.road?q.pitch:0},w,parking?2.49:w,1);
    }

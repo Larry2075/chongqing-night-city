@@ -1,3 +1,5 @@
+import {corner} from './sidewalks.js';
+import {roadAt,routes} from './scenic-roads.js';
 import {releaseScratch} from './scratch.js';
 import {stripIndex} from './road-index.js';
 import {roadCode,streetPaint} from './asphalt.js';
@@ -147,8 +149,32 @@ export function strips(paint=false){
     tile.count=n;
   }
   function flush(put){
-    const m=roadSkin(paint);
+    const m=roadSkin(paint),nearest={},sample={};
     for(const {x,y,z,positions,chainage,index,cuts,size,count} of tiles.values()){
+      // Grade the two edges independently. The inside of a skew ramp
+      // can meet the avenue several metres earlier than the outside.
+      // Leave the primary wearing course and its own lane markings on top.
+      for(let i=0;i<size*3;i+=3){
+        const X=x+positions[i]/units,Z=z+positions[i+2]/units,Y=y+positions[i+1]/vertical;
+        const a=roadAt(X,Z,Y,null,nearest);
+        if(!a||a.bore>0)continue;
+        const s=a.distance-a.r.widthAt(a.at)*.5;
+        if(a.r.loop&&s<3.76&&Math.abs(Y-a.height)<.254){
+          const q=a.r.sample(a.at,0,sample);
+          if(corner(a.at,(X-q.x)*q.fz-(Z-q.z)*q.fx,.36)){
+            // Continue the crossfall of the main road to the lowered
+            // kerb. Otherwise a level side road can cut into the hill.
+            const t=Math.min(1,(3.76-s)/1.74);
+            positions[i+1]=Math.round((Y-y+(a.height+.013-Y)*t)*vertical);
+            continue;
+          }
+        }
+        if(s>.204)continue;
+        const drop=Y-a.height;
+        const quay=a.r===routes.peninsula&&a.at>1423&&a.at<1466;
+        if(drop<=.002||drop>(quay?.237:.063))continue;
+        positions[i+1]=Math.round((a.height-y-.008)*vertical);
+      }
       const g=new T.BufferGeometry();
       g.setAttribute('position',new T.BufferAttribute(positions.slice(0,size*3),3));
       stripIndex(g,index.slice(0,count),cuts);

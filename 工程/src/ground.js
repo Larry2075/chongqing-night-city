@@ -1,8 +1,12 @@
+import {theatreDrive} from './theatre-lot.js';
+import {submerged} from './gailan-shore.js';
+import {insideRing,ringWall} from './ring-contact.js';
 import {verge,rail,kerb} from './sidewalks.js';
-import {joining,routes,roadAt,streetName,westJunction,qianStation,northStation,squareStation} from './scenic-roads.js';
+import {mouth} from './ramp-layout.js';
+import {joining,routes,roadAt,streetName,westJunction,qianStation,northStation,squareStation,dongJoint} from './scenic-roads.js';
 import {cellIndex} from './spatial.js';
 import {releaseScratch} from './scratch.js';
-import {terrainHeight,inside,geo} from './geography.js';
+import {terrainHeight,inside,geo,bankDistance} from './geography.js';
 import {UNIT,EAST_SCALE,NORTH_SCALE} from '../data/site-survey.js';
 
 export const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
@@ -37,7 +41,7 @@ export function spawnPoint(id='qian',station,offset,sign){
 // Record only segments which reached the road renderer. Keep an independent
 // vertical coordinate for every point, including underpasses. A nearly
 // straight run of triangles can share one pair of endpoints.
-const labels=[],table=new Map();
+const labels=[],table=new Map(),riverSpans=[];
 const blockSize=14,border=4.1;
 let lastRoad,lastEnd,x,y,z,dx,dy,dz,length,radius,count=0;
 let bins,lines,ids,radii,boxes;
@@ -62,6 +66,10 @@ function saveLine(){
  const label=lastRoad.name||'支路';
  if(!table.has(label)){table.set(label,labels.length);labels.push(label)}
  ids[i]=table.get(label);
+ if(lastRoad.passage!=null){
+    const range=riverSpans[lastRoad.passage]??=[k,k];
+    range[1]=k;
+ }
  radii[i]=Math.round(radius*40);
  boxes[b]=Math.floor((x+Math.min(0,dx)-border)/blockSize);
  boxes[b+1]=Math.floor((x+Math.max(0,dx)+border)/blockSize);
@@ -85,11 +93,22 @@ function crop(a,n){
  const v=a.slice(0,n);releaseScratch(a);return v;
 }
 export function packStreets(){
+ if(bins)return streetSize();
  saveLine();lastRoad=lastEnd=null;
  bins=cellIndex(boxes,count,blockSize);
  releaseScratch(boxes);boxes=null;table.clear();
  lines=crop(lines,count*6);ids=crop(ids,count);radii=crop(radii,count);
+ return streetSize();
+}
+function streetSize(){
  return {count,bytes:lines.byteLength+ids.byteLength+radii.byteLength+bins.offsets.byteLength+bins.ids.byteLength};
+}
+// Reuse the compact tyre contacts for the underground map overlay.
+export function tracePassage(c,index){
+ if(!riverSpans[index])return;
+ const [a,b]=riverSpans[index];
+ c.moveTo(lines[a]/28,lines[a+1]/20);
+ for(let k=a;k<=b;k+=6)c.lineTo(lines[k+3]/28,lines[k+4]/20);
 }
 export function eachStreet(visit){
  if(!bins)return;
@@ -132,13 +151,36 @@ export function mapStreets(c,x,z,r){
      const k=((i<<5)+31-Math.clz32(bits&-bits))*6;
      const ax=lines[k]/28,az=lines[k+1]/20;
      if(Math.abs(ax-x)<=r&&Math.abs(az-z)<=r){
-       c.moveTo(ax,az);c.lineTo(lines[k+3]/28,lines[k+4]/20);
+       if(typeof c==='function')c(ax,az,lines[k+2]/256,lines[k+3]/28,lines[k+4]/20,lines[k+5]/256,radii[k/6]/40);
+       else{c.moveTo(ax,az);c.lineTo(lines[k+3]/28,lines[k+4]/20);}
      }
      bits&=bits-1;
    }while(bits);
  }
 }
-export function secondary(x,z,y,margin=.14){
+// When a small street crosses a slope, connect its outermost strip
+// to the terrain. Do not bridge height differences at viaducts or drop-offs.
+export const skirt=.948;
+export function shoulder(y,h,d){
+ if(h==null||h<.29||y-h>.62||y-h<-.27)return;
+ const t=clamp(d/skirt,0,1);
+ return y+(h-y)*t;
+}
+// Unlike a wheel, a tree has to clear *every* overlapping deck.
+export function streetClear(x,z,low,high,margin){
+ if(!bins)return true;
+ const k=bins.bin(x,z);
+ for(let j=bins.offsets[k];j<bins.offsets[k+1];j++){
+   const i=bins.ids[j],o=i*6,ax=lines[o]/28,az=lines[o+1]/20;
+   const dx=lines[o+3]/28-ax,dz=lines[o+4]/20-az;
+   const r=radii[i]/40+margin,t=clamp(((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz||1),0,1);
+   if((x-ax-dx*t)**2+(z-az-dz*t)**2>=r*r)continue;
+   const h=(lines[o+2]*(1-t)+lines[o+5]*t)/256;
+   if(h>=low&&h<=high)return false;
+ }
+ return true;
+}
+export function secondary(x,z,y,margin=.14,step=Infinity){
  if(!bins)return;
  const k=bins.bin(x,z);
  let best=1e6,index=-1,h=0,offset=0;
@@ -154,7 +196,10 @@ export function secondary(x,z,y,margin=.14){
    // can pin a car there until the next segment is a full step down.
    // Prefer plan distance locally, retain vertical separation at flyovers.
    const dy=Math.abs(height-y),fall=Math.max(0,dy-.24);
-   const d=dist/(r*r+.001)+.68*dy*dy+7.3*fall*fall;
+   // Endpoints of adjacent streets overlap in plan. Never let one on
+   // the wrong level hide a deck the tyre is already in contact with.
+   const d=dist/(r*r+.001)+.68*dy*dy+7.3*fall*fall+
+     (Math.abs(height+.006-y)>step?4:0);
    if(d<best){best=d;index=i;h=height;offset=Math.sqrt(dist);}
  }
  if(index<0)return;
@@ -193,58 +238,148 @@ export function primary(x,z,y,prefer=null){
  const q=r.sample(s);
  const off=(x-q.x)*q.fz-(z-q.z)*q.fx;
  const d=Math.hypot(x-q.x,z-q.z);
- const bridge=r.id==='arch'||(r.id==='crossing'&&(s<417||s>qianStation-21&&z>10||x>298));
+ const bridge=r.id==='tenglong'&&s<94||r.id==='arch'||(r.id==='crossing'&&(s<417||s>qianStation-21&&z>10||s>dongJoint));
  return {road:r,s,side:off,distance:d,width,h:h+.030,q,bridge,bore:hit.bore,tunnel:hit.bore>=0};
 }
 
 export function groundModel(district){
- const maxBounds=(x,z)=>x>=-653&&x<=1070&&z>=-524&&z<=1406;
+ const heights=[],soil={};
+ const maxBounds=(x,z)=>x>=-653&&x<=1104&&z>=-524&&z<=1454;
  function level(x,z,from,walk=false,step=.205){
    if(!maxBounds(x,z))return;
+   if(z>272&&z<275&&x>78&&x<83){
+     const ramp=theatreDrive(x,z);
+     if(ramp!=null&&Math.abs(ramp-from)<=step)return ramp;
+   }
+   const tunnel=insideRing(x,z,from,Math.min(step+.01,.56));
+   if(tunnel!=null&&Math.abs(tunnel+.006-from)<=step)return tunnel+.006;
    const a=primary(x,z,from);
    if(a&&Math.abs(a.h-from)<=step+.062){
      const off=a.distance-a.width;
+     if(walk&&off>0&&(a.road===routes.cangbai&&a.s<9||a.road===routes.longmen&&a.s<9)){
+       const path=district.raisedPath(x,z,from,step);
+       if(path!=null)return path;
+     }
      const span=off>0&&!a.bridge?verge(a.road,a.s,Math.sign(a.side)):0;
-     if(off<=(walk?(span?span-.038:a.bridge?.768:.246):.049)){
-       const h=a.h+(walk&&off>.0?(span?kerb(a.road,a.s)-.03:.046):0);
+     // From below or above a sloping sidewalk, stay on the actual
+     // carriageway that supports this wheel. A different level within
+     // the long fore/aft collision probe is not an obstacle.
+     if(Math.abs(a.h-from)>.152){
+       const lane=secondary(x,z,from,0,.133);
+       if(lane&&Math.abs(lane.height+.006-from)<=Math.min(step,.133))return lane.height+.006;
+     }
+     if(off>0&&a.road===routes.crossing&&mouth(a.s,a.q,a.side)){
+       const lane=secondary(x,z,from,0);
+       if(lane&&lane.distance<=lane.radius&&Math.abs(lane.height+.006-from)<=step)return lane.height+.006;
+     }
+     // The paved verge is a surface, not a collision wall. A tyre can
+     // mount a lowered kerb. Only the rail at its far edge is solid.
+     // The twin cable decks have independent outboard walks. Resolve
+     // them against the rendered paths below, including all four forks.
+     const cable=a.bridge&&a.road===routes.crossing&&a.s>qianStation-21;
+     if(off<=(span?span-(walk?.038:.009):walk?(cable?.076:a.bridge?.768:.246):.049)){
+       const amount=walk?1:clamp((off+.026)/.088,0,1);
+       const h=a.h+(off>0?(span?(kerb(a.road,a.s,Math.sign(a.side))-.03)*amount:walk?(cable?.007:.046):0):0);
        if(Math.abs(h-from)<=step)return h;
      }
    }
-   const b=secondary(x,z,from);
-   if(b&&Math.abs(b.height-from)<=step&&(!walk||!a||a.distance>a.width||Math.abs(a.h-from)>step))return b.height+.006;
+   const b=secondary(x,z,from,skirt,step);
+   if(b&&(!walk||!a||a.distance>a.width||Math.abs(a.h-from)>step)){
+     const d=b.distance-b.radius;
+     if(walk&&d>-.081){
+       const path=district.raisedPath(x,z,from,step);
+       if(path!=null)return path;
+     }
+     if(d<=0&&Math.abs(b.height+.006-from)<=step)return b.height+.006;
+     if(d>0){
+       const h=shoulder(b.height,district.soil?.height(x,z),d);
+       if(h!=null&&Math.abs(h-from)<=step)return h+.006;
+     }
+   }
    let h,delta=Infinity;
-   for(const f of district.floors(x,z)){
+   for(const f of district.floors(x,z,heights)){
      const d=Math.abs(f-from);
      if(d<=step&&d<delta&&f>.29){delta=d;h=f;}
    }
    return h;
  }
  function info(x,z,y,prefer=null){
+   if(z<0&&x<118&&y<25){
+     const out={};
+     if(insideRing(x,z,y,.425,out)!=null){
+       out.paved=out.tunnel=true;out.bore=3;
+       return out;
+     }
+   }
    const a=primary(x,z,y,prefer);
    if(a&&a.distance<a.width+.42&&Math.abs(y-a.h)<.62)
      return {...a,name:streetName(a.road,a.s),paved:true};
    const b=secondary(x,z,y,.25);
-   if(b&&Math.abs(y-b.height)<.74)return {name:b.name,paved:true,h:b.height};
+   if(b&&Math.abs(y-b.height)<.74){
+     const k=b.id*6;
+     const tunnel=b.name.startsWith('对山立交')||b.name.startsWith('朝天门隧道 ·')||b.name==='五四路 · 国泰广场下穿段';
+     return {name:b.name,paved:true,h:b.height,distance:b.distance,radius:b.radius,tunnel,bore:tunnel?3:-1,
+       heading:Math.atan2((lines[k+3]-lines[k])/28,(lines[k+4]-lines[k+1])/20)};
+   }
+   if(x>49&&x<85&&z>263&&z<275&&Math.abs(y-10.871)<.194)
+     return {name:'大剧院停车场',paved:true,h:y};
    const area=inside(geo.lands.peninsula,x,z)?'渝中半岛':inside(geo.lands.jiangbei,x,z)?'江北区':'南岸区';
-   return {name:area,paved:false,h:y};
+   const height=district.soil?.height(x,z,soil);
+   if(height==null||Math.abs(height-y)>.166)return {name:area,paved:false,h:y};
+   const shoal=y<5.83&&bankDistance(x,z)<37;
+   const grass=soil.cover>.26||shoal&&y>2.28||x>730&&y>41;
+   const type=grass?2:shoal?3:1;
+   const name=shoal&&z>172&&z<293&&x<154?'江北嘴江滩':shoal&&z>648&&x<0?'北滨江滩':
+     x>710&&y>39?'南山':area;
+   return {name,paved:false,h:y,type,grade:Math.hypot(soil.dx,soil.dz)};
  }
- function solid(x,y,z,r){return district.blocked(x,y,z,r);}
+ function solid(x,y,z,r){
+   return ringWall(x,z,y,r)||district.blocked(x,y,z,r);
+ }
  function stand(x,y,z,walk=true,step=.61){
    const f=level(x,z,y,walk,step);
    return f!=null&&!solid(x,f+.38,z,walk?.098:.306)?f:undefined;
  }
  function camera(x,y,z){
+   if(submerged(x,z,y-.08)||ringWall(x,z,y,.135))return true;
+   const h=insideRing(x,z,y-.831,.947);
+   if(h!=null)return y>h+1.479||y<h+.072;
    const p=primary(x,z,y);
    if(p?.tunnel&&y>=p.h&&y<p.h+2.4)return p.distance>p.width-.18;
+   if(x>131&&x<282&&z> -104&&z<44&&y>6.53&&y<16){
+     const lane=secondary(x,z,y-.87,.226);
+     if(lane?.name.startsWith('朝天门隧道 ·')&&y>=lane.height&&y<lane.height+2.29){
+        const w=lane.distance;
+        return w>1.213||y>lane.height+1.916-.577*w*w;
+     }
+   }
+   if(z>864&&z<897&&x< -194&&x> -324){
+     const lane=secondary(x,z,y-.89,.04);
+     if(lane?.name.startsWith('对山立交')&&y>lane.height&&y<lane.height+2.12)
+       return lane.distance>.856||y>lane.height+1.79-.395*clamp((lane.distance-.56)*3.3,0,1);
+   }
    return !maxBounds(x,z)||district.blocked(x,y,z,.087,true);
  }
  function legal(x,y,z,yaw,bike=false){
    const p=primary(x,z,y);
-   if(p&&Math.abs(p.h-y)<.52&&p.distance<p.width+1.68){
+   if(p&&Math.abs(p.h-y)<.52&&p.distance<p.width+2.44&&
+      !(p.road===routes.crossing&&p.tunnel&&p.side>1.95&&
+        (insideRing(x,z,y,.283)!=null||p.side<p.width+.025&&
+         (p.s>1127.71&&p.s<1140.05||p.s>1181.47&&p.s<1193.2)))){
+
      const {road,s,side,width,distance,tunnel,bridge,q}=p;
      const cross=Math.abs(Math.sin(yaw-q.heading)),w=bike?.144+.215*cross:.333+.413*cross;
      if(road.oneWay&&s>16&&s<81&&distance>width-w+.063)return false;
+     const east=road===routes.tenglong&&s<94;
+     if((east||road===routes.arch&&s>road.length-6)&&distance<w+.062)return false;
      if(joining(road,s,5.55)&&distance<=width+.095&&!tunnel)return true;
+     if(distance>width-w-.16&&(road===routes.crossing&&mouth(s,q,side)||east&&side>0&&s>51.1)){
+       // Require a second *actual* deck at this height before opening
+       // the side. An underpass on the same map point is not an exit.
+       const lane=secondary(x,z,y,0);
+       if(lane&&Math.abs(lane.height+.006-y)<.136&&lane.distance<lane.radius-(bike?.119:.264))
+         return !solid(x,y+.28,z,bike?.126:.291);
+     }
      if(bridge&&road===routes.crossing&&side<0&&s>=1076&&s<=1104&&distance>=width-w-.09){
        const lane=roadAt(x,z,y,routes.qianUp);
        if(lane&&lane.distance<.81-w*.672&&Math.abs(lane.height-y)<.153)return true;
@@ -258,14 +393,16 @@ export function groundModel(district){
        return true;
      }
      if(distance<width-.21)return true;
-     if(rail(road,s,Math.sign(side))&&verge(road,s,Math.sign(side))&&distance>width-w+.10)return false;
+     const sign=Math.sign(side),edge=verge(road,s,sign);
+     if(edge&&rail(road,s,sign)&&Math.abs(distance-width-edge+.031)<w+.041)return false;
    }
    const fx=Math.sin(yaw),fz=Math.cos(yaw);
    for(const sign of [-1,0,1]){
      const span=sign*(bike?.231:.521),xx=x+fx*span,zz=z+fz*span;
      if(solid(xx,y+.277,zz,bike?.133:.292))return false;
-     const h=level(xx,zz,y,false,.449);
-     if(h==null||Math.abs(h-y)>.405)return false;
+     if(!sign)continue;
+     const h=level(xx,zz,y,false,bike?.216:.419);
+     if(h==null||Math.abs(h-y)>(bike?.19:.382))return false;
    }
    return true;
  }

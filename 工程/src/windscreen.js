@@ -5,7 +5,7 @@ import {day} from './sun.js';
 // in the windscreen plane. Compute time since the last pass analytically,
 // without a pair of persistent, per-pixel simulation textures.
 export function windscreen(){
- const time={value:0};
+ const time={value:0},wetness={value:1};
  const geo=new T.PlaneGeometry(1,1,12,4);
  const pos=geo.attributes.position;
  for(let i=0;i<pos.count;i++){
@@ -15,7 +15,7 @@ export function windscreen(){
  }
  geo.computeBoundingSphere();
  const mat=new T.ShaderMaterial({
-   side:T.DoubleSide,transparent:true,depthWrite:false,uniforms:{time},
+   side:T.DoubleSide,transparent:true,depthWrite:false,uniforms:{time,wetness},
    vertexShader:`
      varying vec2 pane;
      void main(){
@@ -23,7 +23,7 @@ export function windscreen(){
        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
      }`,
    fragmentShader:`
-     varying vec2 pane;uniform float time;
+     varying vec2 pane;uniform float time,wetness;
      vec3 hash(vec2 p){
        vec3 v=fract(p.xyx*vec3(.11369,.13597,.12146));
        v+=dot(v,v.zxy+19.19);
@@ -76,9 +76,9 @@ export function windscreen(){
        vec3 c=vec3(.123,.156,.22)*k+vec3(.648,.833,1.17)*d.y+vec3(.271,.177,.049)*d.z;
        float alpha=min(1.,d.x+k);
        c=mix(c/max(alpha,.0001),vec3(.004,.006,.012)+a.z+b.z,wipe);
-       gl_FragColor=vec4(c,max(wipe,alpha));
+       gl_FragColor=vec4(c,max(wipe,alpha)*wetness);
      }`
  });
  const mesh=new T.Mesh(geo,mat);mesh.frustumCulled=false;mesh.renderOrder=30;
- return {mesh,update(t){time.value=t;mesh.visible=!day.value;}};
+ return {mesh,update(t,dry=0){time.value=t;wetness.value=1-dry;mesh.visible=!day.value&&dry<.994;}};
 }

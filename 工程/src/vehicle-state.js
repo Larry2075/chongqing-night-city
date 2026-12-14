@@ -6,6 +6,7 @@ export const interior={value:0};
 export const driveFade={value:0};
 export const foot=new Vector4(0,-10,0,0);
 export const carPosition=new Vector4(0,-10,0,0); // xyz, grade
+export const carGround=new Vector4(); // lateral slope, airtime height, suspension offset, loose surface
 export const carMotion=new Vector4(0,0,0,0); // heading xz, brake, speed
 export let driver=null;
 export function setDriver(state){driver=state;}

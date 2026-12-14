@@ -468,12 +468,17 @@ export function createCar(){
  function move(m,time,passenger,hinge=0){
    uniforms.hinge.value=hinge;
    uniforms.fare.value=passenger?1:0;
-   group.position.set(m.x,m.y,m.z);
-   group.rotation.set(-m.pitch,m.heading,0,'YXZ');
+   // Allow tyre compression plus the bias between the analytical
+   // collision surface and the quantised asphalt ribbon.
+   const load=(m.road?.0069:m.paved?.0072:.0021)*Math.max(0,1-m.air*21);
+   group.position.set(m.x,m.y+m.ride+m.air-load,m.z);
+   group.rotation.set(-m.pitch,m.heading,m.bank,'YXZ');
    sprung.rotation.set(-m.lean,0,m.roll);
    spoiler.position.y=.094*T.MathUtils.smoothstep(Math.abs(m.speed),16,26);
-   sprung.position.y=.006*Math.sin(m.distance*2.4)*Math.min(1,Math.abs(m.speed)*.11);
+   sprung.position.y=m.bob/UNIT+.006*Math.sin(m.distance*2.4)*Math.min(1,Math.abs(m.speed)*.11);
+   let i=0;
    for(const {anchor,rolling,side,z} of wheels){
+     anchor.position.y=.344+m.wheels[i++];
      anchor.rotation.y=(side<0?pi:0)+(z>0?m.steer*.32:0);
      rolling.rotation.x=side*m.spin;
    }

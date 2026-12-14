@@ -1,8 +1,18 @@
+import {seedArtery,shapeArtery} from './chaotian-cut.mjs';
+import {seedDong,shapeDong} from './dong-cut.mjs';
+import {shapeRing,seedRing} from './ring-cut.mjs';
+import {seedApron} from '../src/tidal-plan.js';
+import {seedTheatre,shapeTheatre,fitRiverPath} from './theatre-cut.mjs';
+import {seedBasin,shapeBasin} from './gailan-cut.mjs';
+import {seedPark,shapePark} from './park-cut.mjs';
+import {seedBanks} from '../src/foreshore.js';
 import {seedLanes} from '../src/hill-lanes.js';
 import {section} from '../src/nanbin-bank.js';
 // Offline adaptive TIN. Delaunator is a build dependency only. Shore vertices,
 // road benches and walk boundaries seed the mesh before interior refinement.
-import {streetFit} from './bench-secondary.mjs';
+import {cutAvenues} from './avenue-cut.mjs';
+import {cutStreets} from './road-cut.mjs';
+import {seedLandings,fitLandings,streetFit,cutJinshamen} from './bench-secondary.mjs';
 import Delaunator from 'delaunator';
 import {gzipSync} from 'node:zlib';
 import {writeFile,readFile} from 'node:fs/promises';
@@ -12,14 +22,17 @@ import {geo,terrainHeight,vegetation,inside,shoreSegments,bankDistance,nearestWa
 import {jiabinZ,clifftopZ,lerp,rise} from '../src/bank.js';
 import {riverwalks,lowerQuay} from '../src/river-route.js';
 import {decodeTerrain} from '../src/terrain-tiles.js';
-import {reliefGrid} from '../src/relief-codec.js';
+import {reliefGrid,inflate} from '../src/relief-codec.js';
+import * as gardens from '../data/canopy.js';
 import * as ranges from '../data/ranges.js';
 
 const file=path=>new URL('../'+path,import.meta.url);
+import {seedDuishan,shapeDuishan} from './duishan-cut.mjs';
+import {fitGates,seedGates} from './rail-cut.mjs';
 export async function terrainRevision(){
  const digest=createHash('sha256');
- for(const path of ['scripts/refine-terrain.mjs','scripts/bench-secondary.mjs','src/transport.js','data/geography.js','data/relief.js','data/ranges.js',
-   'data/transport-network.js','data/tunnel-axes.js','data/connectors.js','src/rope-route.js','src/scenic-roads.js','src/sidewalks.js','src/central-grade.js','src/spatial.js','src/terrain-tiles.js','src/geography.js','src/linjiang.js','src/hill-lanes.js','src/kuixing-route.js','src/bank.js','src/nanbin-bank.js','src/river-route.js','src/relief-codec.js','data/site-survey.js']){
+ for(const path of ['scripts/refine-terrain.mjs','data/canopy.js','scripts/gailan-cut.mjs','scripts/theatre-cut.mjs','src/theatre-plan.js','data/theatre-paths.js','data/gailan-basin.js','src/gailan-shore.js','src/chaotian-plan.js','src/shore-cut.js','scripts/chaotian-cut.mjs','scripts/dong-cut.mjs','src/dong-plan.js','src/fuxing-plan.js','scripts/ring-cut.mjs','src/ring-plan.js','data/ring-axes.js','scripts/rail-cut.mjs','src/metro-plan.js','scripts/duishan-cut.mjs','src/duishan-plan.js','src/rail-approach.js','scripts/bench-secondary.mjs','scripts/fit-flyovers.mjs','scripts/approach-grades.mjs','scripts/road-cut.mjs','scripts/avenue-cut.mjs','src/avenue-strips.js','src/grid-position.js','src/pavement.js','src/ramp-layout.js','data/flyovers.js','src/transport.js','src/structure-data.js','data/geography.js','data/relief.js','data/ranges.js',
+   'data/transport-network.js','data/tunnel-axes.js','data/connectors.js','src/rope-route.js','src/scenic-roads.js','src/sidewalks.js','src/central-grade.js','src/spatial.js','src/terrain-tiles.js','scripts/park-cut.mjs','data/science-paths.js','data/park-paths.js','data/creek-paths.js','src/park-grid.js','src/foreshore.js','src/tidal-plan.js','src/geography.js','src/linjiang.js','src/hill-lanes.js','src/kuixing-route.js','src/bank.js','src/nanbin-bank.js','src/river-route.js','src/relief-codec.js','data/site-survey.js']){
    digest.update(await readFile(file(path)));
  }
  return digest.digest('hex').slice(0,16);
@@ -29,6 +42,23 @@ const lands=Object.values(geo.lands);
 const inLand=(x,z)=>lands.some(r=>inside(r,x,z));
 const clamp=(x,a,b)=>Math.max(a,Math.min(x,b));
 const region=reliefGrid(ranges);
+const leaves=inflate(gardens.encoded);
+if(leaves.length!==gardens.width*gardens.height)throw Error('Bad garden grid');
+// The high nibble remains the ground contact and planting class.
+// The low nibble formerly duplicated it. Use it to resolve small parks
+// without influencing any road, building, tree collision or walk surface.
+function lawn(x,z){
+ const {x0,z0,width:w,height:h,step}=gardens;
+ const u=(x-x0)/step,v=(z-z0)/step;
+ if(u<0||u>=w-1||v<0||v>=h-1)return 0;
+ const i=Math.floor(u),j=Math.floor(v),k=i+j*w;
+ return lerp(lerp(leaves[k],leaves[k+1],u-i),lerp(leaves[k+w],leaves[k+w+1],u-i),v-j);
+}
+function groundCode(p){
+ if(!p.lawn||p.c!==p.original||p.y<1.29)return p.c*17;
+ const ground=Math.round(p.lawn*rise(1.29,3.41,p.y));
+ return p.c*16+Math.max(p.c,ground);
+}
 function coord(v,lo,hi) {
  const end=86+(hi-lo)/10;
  if(v>=lo&&v<=hi)return 86+(v-lo)/10;
@@ -67,11 +97,19 @@ function add(x,z,coast=false){
  }else{
    y=far(X,Z);plant=far(X,Z,true);
  }
- vertices.push({x:X,z:Z,y:Math.round(y*snap)/snap,c:Math.round(plant*15)});
+ const c=Math.round(plant*15);
+ vertices.push({x:X,z:Z,y:Math.round(y*snap)/snap,c,original:c,lawn:y>0?lawn(X,Z):0});
 }
 
 function seed(){
  seedLanes(add);
+ seedGates(add);seedRing(add);seedArtery(add);
+ seedDuishan(add);
+ seedDong(add);
+ seedLandings(add,terrainHeight);
+ seedBanks(add,routes.north);
+ seedPark(add);seedBasin(add);seedTheatre(add);
+ seedApron(add);
  // The parking drive under Kuixing Square is a narrow cut. Preserve
  // the surface below the bridge even when upper floors hide the sky.
  for(let z=-82;z<=-42;z+=2.5)for(const x of [-204,-203.55,-201.72,-199.8,-199.45])add(x,z);
@@ -86,12 +124,14 @@ function seed(){
    add(x,z);
  }
  for(const {x,z,dx,dz} of shoreSegments){
-   const len=Math.hypot(dx,dz),n=Math.ceil(len/4.9);
+   const park=x> -294&&x<15&&z>177&&z<242;
+   const len=Math.hypot(dx,dz),n=Math.ceil(len/(park?1.36:4.9));
    const a=dz/len,b=-dx/len;
    const s=inLand(x+dx*.5+.1*a,z+dz*.5+.1*b)?1:-1;
    for(let j=0;j<=n;j++){
      const u=x+dx*j/n,v=z+dz*j/n;
      add(u,v,true);add(u-.74*s*a,v-.74*s*b);
+     if(park&&j<n)add(u+.582*s*a,v+.582*s*b);
      if(j<n){add(u+2.2*s*a,v+2.2*s*b);add(u+7.1*s*a,v+7.1*s*b);}
    }
  }
@@ -136,6 +176,14 @@ function seed(){
          const {x,z}=road.sample(s,side*(w+l));
          if(inLand(x,z))add(x,z);
        }
+     }
+   }
+   // Additional break lines at the two steep turns above Minzu Road.
+   if(road.loop){
+     for(const [start,end] of [[142,149],[179,194],[337,397]])
+     for(let s=start;s<=end;s+=.42)for(const side of [-1,1]){
+       const {x,z}=road.sample(s,side*(road.widthAt(s)*.5+.97));
+       add(x,z);
      }
    }
    for(let s=0;s<road.length;s+=road.loop?2.6:4.2){
@@ -201,7 +249,8 @@ function refine(tris,round){
   const bank=bankDistance(x,z);
   if(bank<.16)continue;
   const error=Math.abs(terrainHeight(x,z)-est);
-  const target=near<2.6?.047:near<6.5?.19:urban?.126:bank<22?.38:.62;
+  const beach=(x> -280&&x<110&&z>190&&z<235||x< -65&&x> -150&&z>705&&z<1140)&&est<5.1;
+  const target=beach?.107:near<2.6?.047:near<6.5?.19:urban?.126:bank<22?.38:.62;
   if(error>target&&Math.min((x-a.x)**2+(z-a.z)**2,(x-b.x)**2+(z-b.z)**2,(x-c.x)**2+(z-c.z)**2)>.114){
     if(bank<5&&!inLand(x,z))continue;
     add(x,z);
@@ -271,7 +320,14 @@ async function buildMesh(){
    if(!refine(tris,round))break;
    tris=triangulate();
  }
+ shapeBasin(vertices);shapeTheatre(vertices);shapePark(vertices);fitRiverPath(vertices);
+ fitGates(vertices);
+ shapeDuishan(vertices);shapeRing(vertices);
  streetFit(vertices,tris);
+ fitLandings(vertices);cutJinshamen(vertices);
+ shapeDong(vertices);shapeArtery(vertices);
+ console.log('Secondary road footprints',cutStreets(vertices,tris));
+ console.log('Road and footway footprints',cutAvenues(vertices,tris));
  // Group like symbols across tiles for DEFLATE, keeping only seven
  // cursors in the streaming decoder. No duplicate point or index buffers.
  const streams=Array.from({length:7},()=>[]),header=[],batches=tiles(tris);
@@ -300,7 +356,7 @@ async function buildMesh(){
        write(value-prev);prev=value;
      }
    }
-   for(const p of points)streams[4].push(p.c*17);
+   for(const p of points)streams[4].push(groundCode(p));
    for(const tag of tags)streams[5].push(tag);
    packet=streams[6];
    for(const ref of refs)unsigned(ref);
@@ -313,7 +369,7 @@ async function buildMesh(){
  for(const {positions,indices,center,scale,cover} of decodeTerrain(raw)){
    const batch=batches[n++];
    if(indices.some((k,i)=>k!==batch.indices[i])||batch.points.some((p,i)=>
-     p.c*17!==cover[i]||[p.x,p.y,p.z].some((v,j)=>v!==positions[3*i+j]*scale+center[j])))throw Error('Relief round trip failed');
+     groundCode(p)!==cover[i]||(cover[i]>>4)!==p.c||(cover[i]&15)<p.c||[p.x,p.y,p.z].some((v,j)=>v!==positions[3*i+j]*scale+center[j])))throw Error('Relief round trip failed');
  }
  if(n!==batches.length)throw Error('Terrain tile count mismatch');
  const gz=gzipSync(raw,{level:9});

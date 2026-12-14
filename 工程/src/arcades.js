@@ -1,3 +1,4 @@
+import {across,grade,door} from './wfc-plan.js';
 import {lobbyWindows} from './juxian.js';
 import {gridPosition} from './grid-position.js';
 import {shops} from './highstreet.js';
@@ -24,7 +25,7 @@ const faces=[
   [669062036,[8,12],12,0],
   [64902246,[3,4,5,6,7],5,0],
   [1479510814,[0,2],0,0],
-  [1423606094,[2,7],7,0],
+  [1423606094,[2,7,9],7,0],
   [1479516695,[2,3],3,0]
 ];
 export function arcadePlans(){
@@ -49,6 +50,15 @@ export function arcades({box,put,mat,TICK,panel,malls=arcadePlans()}){
     const b=malls[plan++];
     if(!b)continue;
     const ring=b.rings[0];
+    if(id===1423606094){
+      const [[x,z],[u,v]]=ring,axis=Math.atan2(x-u,z-v),c=Math.cos(axis),s=Math.sin(axis);
+      const start=across(ring[0])[1],end=across(ring[1])[1],L=Math.hypot(x-u,z-v);
+      for(const [from,to] of [[end+.072,-door-.106],[door+.106,start-.072]]){
+        const offset=L*(start-(from+to)*.5)/(start-end);
+        const shop=(w,y,d)=>[x-s*(offset+w)+c*d,grade+y,z-c*(offset+w)-s*d];
+        display(shop,L*(to-from)*.5/(start-end),-1.673,1.492,.047,0,id+Math.floor(to));
+      }
+    }
     for(const index of edges){
       const [x0,z0]=ring[index],[x1,z1]=ring[(index+1)%ring.length];
       const x=(x0+x1)*.5,z=(z0+z1)*.5,width=Math.hypot(x1-x0,z1-z0);

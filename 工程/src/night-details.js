@@ -1,12 +1,21 @@
+import {pierClear} from './harbours.js';
+import {dongClear} from './dong-plan.js';
+import {civicDeck} from './plaza-plan.js';
 import {elements} from './prop-batch.js';
 import {grove} from './plantings.js';
 import {buildCruisers} from './cruisers.js';
 import * as THREE from 'three';
-import { geo, terrainHeight, inside, nearestWalk } from './geography.js';
+import { geo, inside, nearestWalk } from './geography.js';
 import {roadAt} from './scenic-roads.js';
 import { riverwalks } from './river-route.js';
 
-export function buildNightDetails({box,put,mat,beam,panel,tex,TICK,NOINK}) {
+export function buildNightDetails({box,put,mat,beam,panel,tex,TICK,NOINK,district}) {
+  const measured={};
+  const bankFoot=(x,z)=>{
+    const y=district.soil.height(x,z,measured);
+    if(!(y>1.12)||Math.hypot(measured.dx,measured.dz)>.829||district.blocked(x,y+.59,z,.44))return;
+    return y;
+  };
   const steel=mat('#172535'), trunk=mat('#34363e');
   const bronze=mat('#bd8f57',{emissive:'#f9a851',emissiveIntensity:1.2});
   const jade=mat('#5bbdad',{emissive:'#44c8ca',emissiveIntensity:1.15});
@@ -25,17 +34,23 @@ export function buildNightDetails({box,put,mat,beam,panel,tex,TICK,NOINK}) {
     for(let i=1;i<points.length;i++) {
       const [ax,ay,az]=points[i-1],[bx,by,bz]=points[i],dx=bx-ax,dz=bz-az,L=Math.hypot(dx,dz);
       const nx=-dz/L,nz=dx/L;
+      if(name==='yuzhong'&&i>=15&&i<=17)continue;
       for(const side of [-1,1]) beam([ax+nx*half*side,ay+.035,az+nz*half*side],[bx+nx*half*side,by+.035,bz+nz*half*side],.025,side===1?bronze:jade);
       for(let d=7;d<L;d+=12) {
         const t=d/L,x=ax+dx*t,z=az+dz*t,y=ay+(by-ay)*t;
         const side=name==='nanan'?1:-1,px=x+nx*side*4.8,pz=z+nz*side*4.8;
-        if(!(roadAt(px,pz)?.distance<6.1)&&!(name==='yuzhong'&&px>292&&px<332&&pz>179&&pz<201)&&Object.values(geo.lands).some(r=>inside(r,px,pz))) {
-          const h=terrainHeight(px,pz);
-          box(.8,.23,.65,steel,px,h+.115,pz);
-          box(.18,3.2,.18,trunk,px,h+1.9,pz);
-          grove(px,h+4.0,pz,2.28,1.97,2.17);
-          beam([px-1.2,h+3.2,pz],[px+1.3,h+3.9,pz],.06,bronze);
-          for(let k=0;k<4;k++) lanterns.add(px-.95+k*.65,h+3.5+k*.1,pz,.10,.10,.10);
+        if(dongClear(px,pz,2.283)&&!(roadAt(px,pz)?.distance<6.1)&&!civicDeck(px,pz)&&Object.values(geo.lands).some(r=>inside(r,px,pz))) {
+          const h=bankFoot(px,pz);
+          if(h!=null&&pierClear(px,pz,2.28)){
+            let base=h-.181;
+            for(const s of [-1,1])for(const k of [-1,1])
+              base=Math.min(base,(district.soil.height(px+.4*s,pz+.325*k)??h)-.063);
+            box(.8,h+.23-base,.65,steel,px,(base+h+.23)*.5,pz);
+            box(.18,3.324,.18,trunk,px,h+1.841,pz);
+            grove(px,h+4.0,pz,2.28,1.97,2.17);
+            beam([px-1.2,h+3.2,pz],[px+1.3,h+3.9,pz],.06,bronze);
+            for(let k=0;k<4;k++) lanterns.add(px-.95+k*.65,h+3.5+k*.1,pz,.10,.10,.10);
+          }
         }
         halos.add(x,y+.025,z,2.7,1,2.7);
         if((Math.floor(d/12)+i)%4===0) {
@@ -53,11 +68,12 @@ export function buildNightDetails({box,put,mat,beam,panel,tex,TICK,NOINK}) {
       const [x,z]=coast[i];
       for(const offset of [8,16]) {
         const px=x+(name==='nanan'?offset:-offset),pz=z+(name==='peninsula'?-offset:0);
-        if(!inside(coast,px,pz)||roadAt(px,pz)?.distance<6.1||nearestWalk(px,pz).distance<6|| (px>205&&px<365&&pz>45&&pz<220))continue;
+        if(!dongClear(px,pz,2.71)||!inside(coast,px,pz)||roadAt(px,pz)?.distance<6.1||nearestWalk(px,pz).distance<6|| (px>205&&px<365&&pz>45&&pz<258))continue;
         if(px>-175&&px<145&&pz<30)continue;
-        const y=terrainHeight(px,pz);
+        const y=bankFoot(px,pz);
+        if(y==null||civicDeck(px,pz))continue;
         grove(px,y+2.4,pz,2.7,2.06,2.5);
-        box(.15,1.5,.15,trunk,px,y+.75,pz);
+        box(.15,2.21,.15,trunk,px,y+.823,pz);
       }
     }
   }

@@ -1,8 +1,15 @@
+import {finishBuild} from './build-phase.js';
+import {walkingEntry} from './visits.js';
+import {ringSpot} from './ring-trip.js';
+import {courseSpot} from './lower-ride.js';
+import {metroTrip,railTrips} from './metro-trip.js';
+import {skyDeck} from './crystal-plan.js';
+import {offroadSites} from './offroad.js';
 import * as T from 'three';
 import {towers as bridgeLines} from './kuixing-route.js';
 import {seamanship} from './seamanship.js';
 import {ports} from './harbours.js';
-import {cabinFrame} from './observation-lift.js';
+import {cabinFrame,upperLanding} from './observation-lift.js';
 import {cableTrip} from './cable-trip.js';
 import {cableStops} from './platforms.js';
 import {soundscape} from './engine.js';
@@ -16,14 +23,14 @@ import {dashboard} from './dashboard.js';
 import {mountActor,tickWorld,render,district,R,scene,roadMemory,detail} from './scene.js';
 import {eachStreet,groundModel,spawnPoint,angle,damp,clamp,metres,starts} from './ground.js';
 import {UNIT} from '../data/site-survey.js';
-import {neighbors,resetTraffic,impact,nearTraffic} from './traffic-rules.js';
+import {neighbors,resetTraffic,impact,nearTraffic,pedestrian} from './traffic-rules.js';
 import {tyreWake} from './tyres.js';
 import {chassis} from './physics.js';
 import {cockpit} from './cockpit.js';
 import {createCar} from './coupe.js';
 import {inVehicle} from './parked.js';
 import {createWalker} from './walker.js';
-import {bikeMode,interior,foot,carPosition,carMotion,setDriver} from './vehicle-state.js';
+import {bikeMode,interior,carPosition,carGround,carMotion,setDriver} from './vehicle-state.js';
 import {mode,lighting,setTime,skyReady} from './sun.js';
 import {dusk} from './atmosphere.js';
 import {routes,squareStation,qianStation,westJunction} from './scenic-roads.js';
@@ -37,14 +44,16 @@ const root=document.getElementById('game'),canvas=R.domElement;
 const cam=new T.PerspectiveCamera(54,innerWidth/innerHeight,.056,3600);
 const floor=groundModel(district),motor=chassis(floor),{m}=motor;
 const wake=tyreWake(mountActor,floor);
+const hatch=upperLanding();mountActor(hatch);
 const car=createCar();mountActor(car.group);
 const g={time:0,paused:false,foot:false,view:0,orbit:0,lift:0,pitch:0,yaw:0,arm:2.8,drag:false,elapsed:0};
-const person={x:0,y:0,z:0,yaw:0,pitch:0,vx:0,vz:0,h:0,vy:0,reset:true};
+const person={x:0,y:0,z:0,yaw:0,pitch:0,vx:0,vz:0,h:0,vy:0,stairs:0,eyeBase:0,reset:true};
 g.touch=matchMedia('(pointer:coarse)').matches;g.hide=search.has('hide');
 g.save=loadProfile();
 const dash=dashboard(g,m,person,floor,action);
 const mission=activities(g,m,person,floor,teleport,door);
 const cable=cableTrip(g,person,onFoot,floor);
+const metro=metroTrip(g,person,mission,onFoot,mountActor);
 mission.visit=site=>{
   mission.warp(...site.park);
   const v=site.place;
@@ -58,7 +67,7 @@ car.radar(dash.mini);
 if(search.has('bike'))g.save.model=2;
 car.choose(g.save.model);
 let customer,walker,cabin,liftFrame,dt=0,frame=0,previous=0,stamp=0;
-const sea=seamanship(g,person,floor,mountActor,mission,onFoot,()=>walker??=createWalker(district),dash.mini);
+const sea=seamanship(g,person,floor,mountActor,mission,onFoot,()=>walker??=createWalker(floor),dash.mini);
 g.startRace=sea.race;
 await skyReady();setTime(Math.max(0,Math.min(lighting.length-1,Number.isInteger(parseInt(search.get('sky')))?parseInt(search.get('sky')):g.save.sky)));
 
@@ -66,9 +75,11 @@ document.getElementById('status').style.setProperty('--loaded','100%');
 const sound=soundscape(g);
 const enable=sound.enable;
 const inputDevices=controls(g,m,root,action,mouseLook,enable);
-const pane=menu({g,m,person,mission,sea,car,action,preview,refresh,pause});
+const excursions=offroadSites(floor);
+const pane=menu({g,m,floor,excursions,person,mission,metro,sea,car,action,preview,refresh,pause});
 g.syncPad=pausedPad(g,pane);
 function preview(angle){
+  metro.hide();
   detail.value=g.save.quality;
   const lens=new T.PerspectiveCamera(39,innerWidth/innerHeight,.048,3600);
   const wide=innerWidth>680||innerWidth/innerHeight>1.24;
@@ -91,24 +102,29 @@ function preview(angle){
 }
 function pause(value){
  keyset.clear();inputDevices.release();g.paused=value;g.drag=false;inputDevices.sync();sound.sync();
- if(!value)paint(0,{});
+ if(!value){enable();paint(0,{});}
  document.getElementById('hud').hidden=!!g.hide||value;
  play();
 }
 function refresh(){detail.value=g.save.quality;paint(0,{});document.getElementById('hud').hidden=g.paused||!!g.hide;}
 function teleport(id,s,off,dir){
- food.clear();sea.clear();g.seat=g.farewell=null;cable.leave();wake.reset();resetTraffic();const p=spawnPoint(id,s,off,dir);motor.park(p);
- Object.assign(g,{yaw:m.heading,orbit:0,lift:0,pitch:m.pitch,foot:false,view:0,arm:2.8});
+ food.clear();sea.clear();g.seat=g.farewell=null;cable.leave();metro.clear();wake.reset();resetTraffic();
+ const p=typeof id==='object'?id:id==='ring'?ringSpot(s):courseSpot(id,s)||excursions.find(q=>id===q.id)||spawnPoint(id,s,off,dir);
+ motor.park(p);
+ if(p.rough&&!p.road)m.safe={...p,open:true};
+ Object.assign(g,{shelter:m.tunnel?1:0,glassDry:m.tunnel?1:0,yaw:m.heading,orbit:0,lift:0,pitch:m.pitch,foot:false,view:0,arm:2.8});
  setDriver(m);walker?.hide();g.redraw=true;
 }
 function onFoot(x,y,z,yaw,pitch=0){
  food.clear();
  g.seat=null;
- Object.assign(person,{x,y,z,yaw,pitch,vx:0,vz:0,h:0,vy:0,reset:true});
- walker??=createWalker(district);g.foot=true;g.redraw=true;g.view=0;
+ Object.assign(person,{x,y,z,yaw,pitch,zoom:0,vx:0,vz:0,h:0,vy:0,stairs:0,eyeBase:y,reset:true});
+ const steps=district.treads;
+ if(steps.near(x,y,z)&&steps.at(x,z)!=null)person.stairs=1;
+ walker??=createWalker(floor);g.foot=true;g.redraw=true;g.view=0;
 }
 function door(){
- if(g.boat||g.elevator||g.ride||g.job?.swap)return false;
+ if(g.boat||g.elevator||g.ride||g.train||g.job?.swap)return false;
  if(g.foot){
    const p=person;if(Math.hypot(m.x-p.x,m.z-p.z,m.y-p.y)>1.68)return false;
    walker.hide();g.foot=false;g.redraw=true;g.yaw=m.heading;g.view=0;g.orbit=g.lift=0;
@@ -117,7 +133,7 @@ function door(){
  if(Math.abs(m.speed)>1.55)return false;
  m.speed=m.steer=m.accel=0;
  const d=g.job?.parked||g.aim?.trail?Math.sign((g.aim.x-m.x)*m.fz-(g.aim.z-m.z)*m.fx)||1:-1;
- for(const a of m.bike?[d*.48,-d*.48,d*.786,-d*.786]:[d*.718,-d*.718,d*1.02,-d*1.02])for(const v of [0,-.34,.25,-.84]){
+ for(const a of m.bike?[d*.48,-d*.48,d*.786,-d*.786]:m.ring?[d*.611,-d*.611,d*.809,-d*.809]:[d*.718,-d*.718,d*1.02,-d*1.02])for(const v of [0,-.34,.25,-.84]){
    const x=m.x+a*m.fz+v*m.fx,z=m.z-a*m.fx+v*m.fz;
    const y=floor.stand(x,m.y,z,true,.65);
    if(y!=null&&!nearTraffic(x,y,z)){onFoot(x,y,z,m.heading);return true}
@@ -125,7 +141,7 @@ function door(){
  return false;
 }
 function input(){
- const look=g.foot&&!g.ride&&!g.seat&&!g.dining;
+ const look=g.foot&&!g.ride&&!g.train&&!g.seat&&!g.dining;
  const k=(a,b)=>+(key(a)||!look&&key(b));
  return {turn:k('KeyD','ArrowRight')-k('KeyA','ArrowLeft'),gas:+(key('KeyW')||key('ArrowUp')),stop:+(key('KeyS')||key('ArrowDown')),
    hand:+key('Space'),fast:key('ShiftLeft')||key('ShiftRight')};
@@ -133,7 +149,11 @@ function input(){
 function walk(dt,ctrl){
  const p=person;
  const fw=(ctrl.gas||0)-(ctrl.stop||0),side=ctrl.turn||0;
- const moveBy=UNIT*(ctrl.fast?6.3:2.18)/Math.max(1,Math.hypot(fw,side));
+ const stair=district.treads;
+ const close=!p.h&&stair.near(p.x,p.y,p.z)&&(stair.at(p.x,p.z)!=null||stair.at(p.x+p.vx*.128,p.z+p.vz*.128)!=null);
+ p.stairs=damp(p.stairs||0,close?1:0,13,dt);
+ const rate=ctrl.fast?6.3-3.58*p.stairs:2.18-1.076*p.stairs;
+ const moveBy=UNIT*rate/Math.max(1,Math.hypot(fw,side));
  const sa=Math.sin(p.yaw),ca=Math.cos(p.yaw);
  p.vx=damp(p.vx,(sa*fw+ca*side)*moveBy,13,dt);
  p.vz=damp(p.vz,(ca*fw-sa*side)*moveBy,13,dt);
@@ -151,18 +171,24 @@ function walk(dt,ctrl){
    const x=p.x+p.vx*dt/n,z=p.z+p.vz*dt/n;
    if(!attempt(x,z)&&!attempt(x,p.z))attempt(p.x,z);
  }
+ // Keep the collider on its own floor. Damp the camera's step response
+ // without following the free foot or smoothing a jump, lift or warp.
+ p.eyeBase=close||p.stairs>.013?T.MathUtils.clamp(damp(p.eyeBase??p.y,p.y,14,dt),p.y-.054,p.y+.054):p.y;
 }
 function walkingView(){
  const p=person;
+ if(g.train){walker.hide();return metro.view(cam);}
  if(g.dining)return food.view(cam,walker);
  if(g.seat)return benches.view(cam,walker);
  if(g.ride){walker.hide();return cable.view(cam);}
  const aboard=g.elevator?.glass;
  if(aboard){
    if(!liftFrame){liftFrame=cabinFrame();mountActor(liftFrame);}
-   liftFrame.position.set(p.x,p.y,p.z);liftFrame.visible=true;
+   liftFrame.indicate(g.elevator,p.y);
+   liftFrame.position.set(p.x,p.y,p.z);liftFrame.rotation.y=g.elevator.rotation||0;liftFrame.visible=true;
  }
- cam.fov=aboard?76:g.view?72:57;cam.position.set(p.x,p.y+.592+p.h,p.z);
+ const eye=!aboard&&p.stairs>.013?T.MathUtils.clamp(p.eyeBase,p.y-.054,p.y+.054):p.y;
+ cam.fov=aboard?76:g.view?72:57;cam.position.set(p.x,eye+.592+p.h,p.z);
  cam.rotation.set(p.pitch,p.yaw+Math.PI,0,'YXZ');cam.updateProjectionMatrix();
  if(aboard||g.view){
    // Looking down in first person leans the head over the rail. Keep
@@ -195,7 +221,7 @@ function chase(dt){
    g.orbit=clamp(g.orbit,-1.51,1.51);g.lift=clamp(g.lift,-.683,.846);
    const side=-.474*Math.sin(m.roll);
    const head=-.036+.014*speed;
-   cam.position.set(m.x+m.fx*head+side*m.fz,m.y+.546-.458*(1.-Math.cos(m.roll))-.028*speed+head*m.pitch,
+   cam.position.set(m.x+m.fx*head+side*m.fz,m.y+m.air+m.ride+.546-.458*(1.-Math.cos(m.roll))-.028*speed+head*m.pitch,
      m.z+m.fz*head-side*m.fx);
    const az=m.heading+g.orbit+back;
    cam.rotation.set(g.pitch*Math.cos(az-m.heading)-.245-g.lift*.674,az+Math.PI,-m.roll*.38,'YXZ');
@@ -213,18 +239,25 @@ function chase(dt){
    const up=g.view===1,underCover=m.road===routes.qianUp&&m.s>45&&m.s<71;
    let tail=(m.bike?(up?2.94:1.712):up?4.06:2.74)+speed*.38+phone*.93+(g.zoom||0);
    let high=clamp((m.bike?(up?1.446:.787):up?1.78:.953)+.19*speed+g.lift+phone*.301,.45,m.tunnel||underCover?1.65:3.2);
+   const ramp=m.ring||m.road===routes.crossing&&m.tunnel&&m.side*m.dir>1.63&&m.s>1121&&m.s<1201;
+   if(ramp){
+     high=Math.min(high,1.091);
+     tail=Math.min(tail,up?3.28:2.61);
+   }
    let reach=tail;
-   if(!m.tunnel){
-     for(let d=.98;d<tail;d+=.23){
+   if(!m.tunnel||!m.road||ramp){
+     for(let d=ramp?.263:.98;d<tail+.01;d+=ramp?.111:.23){
        const y=m.y+.31+(high-.31)*d/tail-d*level;
-       if(floor.camera(m.x-fx*d,y,m.z-fz*d)){reach=Math.max(1.22,d-.19);break;}
+       if(floor.camera(m.x-fx*d,ramp?m.y+high-d*level:y,m.z-fz*d)){
+         reach=Math.max(ramp?.217:!m.road&&m.tunnel?.642:1.22,d-(ramp?.113:.19));break;
+       }
      }
    }
    g.arm=Math.min(reach,damp(g.arm,reach,7,dt));tail=g.arm;
-   const lift=high-tail*level;
+   const lift=high-tail*level+m.air*.68+m.ride;
    cam.position.set(m.x-fx*tail,m.y+lift,m.z-fz*tail);
    const lead=m.bike?(up?2.74:2.182):up?4.2:4.16;
-   cam.lookAt(m.x+fx*lead,m.y+(m.bike?.306:.291)+lead*level,m.z+fz*lead);
+   cam.lookAt(m.x+fx*lead,m.y+(m.bike?.306:.291)+lead*level+m.air*.68+m.ride,m.z+fz*lead);
    cam.fov=(up?58:55)+speed*8+phone*14;
  }
  cam.updateProjectionMatrix();
@@ -239,18 +272,27 @@ function simulate(delta,ctrl){
    m.bike=bike;m.roll=0;
  }
  dt=clamp(delta,0,.107);g.time+=dt;g.elapsed+=dt;
- if(g.boat)sea.tick(dt,ctrl);
+ if(g.train)metro.motion(dt,ctrl);
+ else if(g.boat)sea.tick(dt,ctrl);
  else if(g.ride)cable.travel(dt,ctrl);
  else if(g.dining)food.step(dt,ctrl);
  else if(g.seat)benches.step(dt,ctrl);
  else if(g.foot){if(!mission.transfer(dt))walk(dt,ctrl);}
  else if(g.job?.swap){m.speed=m.accel=0;m.brake=1;motor.tick(dt,{hand:1},impact);}
  else motor.tick(dt,ctrl,impact);
- if(!g.boat){mission.tick(dt);cable.label();if(g.foot){benches.label();food.label();}}
+ if(g.train)metro.label();
+ else if(!g.boat){mission.tick(dt);cable.label();if(g.foot){benches.label();food.label();metro.label();}}
+ const player=g.foot?person:g.boat||m;
+ const enclosed=g.train&&g.view!==2||g.elevator?.glass||g.ride||g.foot&&person.x>238&&person.x<355&&person.z>96&&
+    person.z<158&&Math.abs(player.y-skyDeck)<.39||!g.foot&&!g.boat&&m.bore>=0;
+ const covered=enclosed||g.foot&&floor.info(player.x,player.z,player.y).tunnel||district.sheltered(player.x,player.y,player.z);
+ g.shelter=damp(g.shelter||0,covered?1:0,12,dt);
+ g.glassDry=damp(g.glassDry||0,covered?1:0,covered?1.77:3.69,dt);
  if(dt)sound.update(g.boat||m,person,dt);
  bikeMode.value=m.bike?(g.foot||g.boat?1:2):0;
+ carGround.set(Math.tan(m.bank)/Math.cos(m.pitch),m.air,m.ride,m.type);
  carPosition.set(m.x,m.y,m.z,Math.tan(m.pitch));carMotion.set(m.fx,m.fz,m.brake,m.speed);
- if(g.foot)foot.set(person.x,person.y,person.z,1);else foot.y=-10;
+ pedestrian(g.foot&&!g.train?person:null,!g.ride&&!g.seat&&!g.elevator&&!g.dining);
  tickWorld(g.time);
 }
 function paint(delta,ctrl){
@@ -258,23 +300,24 @@ function paint(delta,ctrl){
  wake.update(m,g,dt);
  const change=g.job?.swap?motion(m,g.job):null;
  car.move(m,g.time,g.job?.passenger,change?.hinge);car.group.visible=true;cam.aspect=innerWidth/innerHeight;
- cam.up.set(0,1,0);interior.value=0;if(cabin)cabin.group.visible=false;
+ cam.up.set(0,1,0);interior.value=g.shelter;if(cabin)cabin.group.visible=false;
  sea.draw();food.draw();dash.update();
+ hatch.visible=!g.elevator?.glass;
  if(liftFrame)liftFrame.visible=false;
  const camera=g.boat?sea.view(cam,dt,key('KeyB')||g.lookBack):g.foot?walkingView():chase(dt);
  if(m.bike){
    const occupied=!g.foot&&!g.boat;
-   if(occupied)walker??=createWalker(district);
+   if(occupied)walker??=createWalker(floor);
    car.motorcycle(m,occupied,g.time,occupied&&g.view===2,walker,!!g.job?.def.drop||g.job?.parcel);
  }
  if(change){
-   customer??=createWalker(district,true);customer.board(change,g.time);
+   customer??=createWalker(floor,true);customer.board(change,g.time);
  }else if(g.job?.cab&&!g.job.passenger||g.job?.errand&&!g.job.parcel){
-   customer??=createWalker(district,true);customer.wait(g.aim.wait,g.foot?person:m,g.time,!!g.job.errand);
+   customer??=createWalker(floor,true);customer.wait(g.aim.wait,g.foot?person:m,g.time,!!g.job.errand);
  }else if(g.job?.parked&&g.aim?.drop){
-   customer??=createWalker(district,true);customer.wait(g.aim,g.foot?person:m,g.time);
+   customer??=createWalker(floor,true);customer.wait(g.aim,g.foot?person:m,g.time);
  }else if(g.farewell&&Math.hypot((g.foot?person:m).x-g.farewell.x,(g.foot?person:m).z-g.farewell.z)<21){
-   customer??=createWalker(district,true);customer.wait(g.farewell,g.foot?person:m,g.time,g.farewell.parcel);
+   customer??=createWalker(floor,true);customer.wait(g.farewell,g.foot?person:m,g.time,g.farewell.parcel);
  }else {g.farewell=null;customer?.hide();}
  marks.update(g,g.boat||(g.foot?person:m),camera);
  render(camera,g.time);
@@ -285,7 +328,7 @@ let lastInput=0;
 function active(){lastInput=performance.now();stamp=Math.min(stamp,lastInput);}
 function interval(t){
  const idle=t-lastInput;
- if(idle>25000&&!g.job&&!g.ride&&!g.dining&&!g.elevator&&!g.drag&&!g.pad&&
+ if(idle>25000&&!g.job&&!g.ride&&!g.train&&!g.dining&&!g.elevator&&!g.drag&&!g.pad&&
     !keyset.size&&Math.abs((g.boat||m).speed)<.08&&
     (!g.foot||Math.abs(person.vx)+Math.abs(person.vz)+person.h<.01))return idle>120000?100:50;
  return 1000/(g.save.quality===1||g.touch?30:60);
@@ -296,7 +339,7 @@ function loop(t){
    const delta=t-previous;previous=t;
    const ctrl=inputDevices.read(input(),Math.min(delta*.001,.1));
    if(g.paused)return;
-   if(g.foot&&!g.ride&&!g.seat&&!g.dining&&!g.elevator){
+   if(g.foot&&!g.ride&&!g.train&&!g.seat&&!g.dining&&!g.elevator){
       const t=Math.min(delta,100);
       person.yaw+=t*.00219*(key('ArrowRight')-key('ArrowLeft'));
       person.pitch=clamp(person.pitch+t*.00142*(key('KeyI')-key('KeyK')),-1.459,1.126);
@@ -312,6 +355,9 @@ function play(){
 function action(k){
  if(k==='Escape'||k==='KeyM'){pane.open();return;}
  if(g.paused)return;
+ if(k==='KeyL'){pane.open(0,5);return;}
+ if((k==='KeyF'||k==='KeyE'||k==='KeyC')&&metro.use(k))return;
+ if(k==='KeyX'){pane.open(0,4);return;}
  if(k==='KeyT'){
    if(g.job?.cab||g.job?.errand){g.notice('订单进行中','在地图结束订单后可换车。');return;}
    if(g.foot||g.boat||Math.abs(m.speed)>1.12){g.notice('请在车内停稳后换车','');return;}
@@ -335,12 +381,19 @@ function action(k){
  if(k==='KeyR'){
    if(g.job)mission.restart();
    else if(g.boat){const p=g.boat.home;sea.start(p);g.notice('返回出发码头',p.label,1.7);}
-   else if(g.foot){food.clear();g.seat=null;cable.leave();walker.hide();g.foot=false;g.elevator=null;g.view=0;g.yaw=m.heading;g.orbit=g.lift=0;}
-   else if(m.road){
-     const a=starts.find(d=>d.r===m.road.id);
-     const w=m.road.widthAt(m.s)*.5;
-     teleport(a?.id||m.road.id,m.s,(m.road.oneWay?0:m.road.loop?.48:w*.63)*m.dir,m.dir);
-   }else teleport(m.id);
+   else if(g.foot){food.clear();g.seat=null;cable.leave();metro.clear();walker.hide();g.foot=false;g.elevator=null;g.view=0;g.yaw=m.heading;g.orbit=g.lift=0;}
+   else{
+     const saved=m.safe,road=m.road||saved?.main;
+     if(road){
+       const s=m.road?m.s:saved.s,dir=m.road?m.dir:saved.dir;
+       const a=starts.find(d=>d.r===road.id);
+       const w=road.widthAt(s)*.5;
+       teleport(a?.id||road.id,s,(road.oneWay?0:road.loop?.48:w*.63)*dir,dir);
+     }else if(saved){
+       teleport({...saved,id:m.id,rough:!!saved.open});
+     }else teleport(m.id);
+     g.notice('车辆已复位',m.name,1.52);
+   }
    g.redraw=true;
  }
  if(k==='KeyE'){
@@ -373,6 +426,7 @@ window.addEventListener('pageshow',e=>{if(e.persisted){g.away=!document.hasFocus
 root.addEventListener('pointerdown',active,{capture:true,passive:true});
 window.addEventListener('pagehide',()=>{sound.sync();persist(g.save);});
 function mouseLook(dx,dy){
+ if(g.seat?.q.scope){const f=g.view?.373:.169;dx*=f;dy*=f;}
  if(g.foot){person.yaw+=dx*.006;person.pitch=clamp(person.pitch-dy*.005,-1.459,1.126);}
  else{g.orbit+=dx*.006;g.lift=clamp(g.lift+dy*.004,-.62,2.1);}
 }
@@ -388,16 +442,25 @@ canvas.addEventListener('pointermove',e=>{
  lx=e.clientX;ly=e.clientY;
 });
 canvas.addEventListener('lostpointercapture',e=>{if(e.pointerId===activePointer){g.drag=false;activePointer=-1;}});
-canvas.addEventListener('wheel',e=>{active();g.zoom=clamp((g.zoom||0)+e.deltaY*.002,-.94,1.95);},{passive:true});
+canvas.addEventListener('wheel',e=>{active();if(g.seat?.q.scope){g.view=Number(e.deltaY>0);g.redraw=true;}
+ else if(g.foot&&!g.view)person.zoom=clamp((person.zoom||0)+e.deltaY*.0016,-.958,1.31);
+ else g.zoom=clamp((g.zoom||0)+e.deltaY*.002,-.94,1.95);},{passive:true});
 
 if(search.get('color'))car.paint('#'+search.get('color'));
 const param=k=>search.has(k)?Number(search.get(k)):undefined;
-teleport(search.get('place')||'hongya',param('s'),param('off'),param('dir'));
+const entry=search.get('place')||'hongya',firstWalk=walkingEntry(entry);
+if(firstWalk)mission.visit(firstWalk);
+else teleport(entry,param('s'),param('off'),param('dir'));
+if(search.has('rail')){
+ const line=railTrips[Number(search.get('rail'))];
+ if(line)metro.start(line,search.has('reverse'));
+}
 if(search.has('test')){
- window.cq={sea,ports,cable,cableStops,g,m,scene,planPath,sound,pane,dash,mission,jobs,marks,eachStreet,neighbors,cam,car,person,floor,district,paint,simulate,door,onFoot,teleport,roadMemory,search,action,routes,
+ window.cq={Target:T.WebGLRenderTarget,render,get walker(){return walker},motor,sea,ports,metro,railTrips,cable,cableStops,g,m,scene,planPath,sound,pane,dash,mission,jobs,marks,eachStreet,neighbors,cam,car,person,floor,district,paint,simulate,door,onFoot,teleport,roadMemory,search,action,routes,
    qianStation,squareStation,westJunction,dusk,mode,setTime,R,starts,angle,freeze:()=>{g.paused=true;play()},resume:()=>{g.paused=false;play()}};
  if(search.has('still'))g.paused=true;
 }
 paint(0);
+finishBuild();
 document.getElementById('status').hidden=true;
 play();

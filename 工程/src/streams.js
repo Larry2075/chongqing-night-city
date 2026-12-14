@@ -1,3 +1,4 @@
+import {slipStart,slipEnd} from './shore-cut.js';
 import {routes,northStation} from './scenic-roads.js';
 import {clamp} from './ground.js';
 import {speedLimit} from './traffic-rules.js';
@@ -11,6 +12,7 @@ function lane(r,s,i){
   const w=r.widthAt(s)*.5-.19;
   if(r.loop)return w*(i===0?-.5:.5);
   if(r.oneWay)return 0;
+  if(r===routes.tenglong&&s<134)return w*(.50+.06*clamp((s-94)/40,0,1));
   if(r.link)return w*.56;
   if(r===routes.north)return w*(.5+(i===0?-.25:.25)*clamp((s-northStation+4)/14,0,1));
   if(r===routes.arch||r===routes.south)return w*(i+.5)/3;
@@ -57,7 +59,7 @@ function circuit(plan,fast,terminal){
   const loop=legs.length===1&&legs[0].r.loop,gate=loop?0:9;
   return {legs,gate,length,cycle:length+gate*2};
 }
-function evaluate(car){
+function evaluate(car,slip){
   const {stream,cursor,at}=car,{legs}=stream;
   let i=cursor;
   if(at<legs[i].start)i=0;
@@ -66,6 +68,7 @@ function evaluate(car){
   const k=legs[i];
   const s=k.from+(at-k.start)*k.dir;
   const q=fromLane(k.r,s,k.i,k.dir,car.q);
+  if(slip&&k.r===routes.peninsula&&k.dir<0&&s<slipStart&&s>slipEnd)slip(s,k.i,q);
   const d=k.end-at,e=at-k.start;
   let speed=k.speed;
   if(k.r.bends)for(const b of k.r.bends){
@@ -94,7 +97,7 @@ function evaluate(car){
   car.cruise=speed*car.factor;
 }
 
-export function commuters(cars){
+export function commuters(cars,slip){
   let seq=0;
   const groups=new Map();
   function run(parts,spacing,first=1,last=1,express=false,buses=false){
@@ -150,7 +153,7 @@ export function commuters(cars){
     groups.set(r,lanes);
   }
   for(const c of cars){
-    evaluate(c);c.velocity=c.cruise;
+    evaluate(c,slip);c.velocity=c.cruise;
   }
   function move(dt,seconds,draw){
     for(let j=0;j<queues.length;j++)queues[j].n=0;
@@ -201,7 +204,7 @@ export function commuters(cars){
       c.at=(c.at+c.stream.gate+c.velocity*dt)%c.stream.cycle-c.stream.gate;
       if(c.wait>0)c.wait-=dt;
       c.stop=c.velocity<c.cruise-.38;
-      evaluate(c);
+      evaluate(c,slip);
       if(c.q.active)draw(i,c,c.q);
     }
   }

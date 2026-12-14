@@ -4,20 +4,35 @@
 // using words for common flags and one very short list of references.
 // Restrict the source adaptation to the pinned version and tested region.
 export function compactBindingCache(source){
+ // Geometry IDs already map to a sparse table. Most geometries have
+ // only one or two programs. Link these few states directly, without
+ // a program dictionary and a separate wireframe dictionary per entry.
  const start=source.indexOf('function WebGLBindingStates( gl, attributes )');
+ const get=source.indexOf('function getBindingState( geometry, program, material )',start);
  const create=source.indexOf('function createBindingState( vao )',start);
  const end=source.indexOf('function vertexAttribPointer(',create);
+ const dispose=source.indexOf('function dispose() {',end);
+ const reset=source.indexOf('function reset() {',dispose);
  const part=source.slice(create,end);
- if(start<0||create<start||end<create||
+ if(start<0||get<start||create<get||end<create||dispose<end||reset<dispose||
+   !source.slice(get,create).includes('stateMap[ wireframe ]')||
+   !source.slice(dispose,reset).includes('releaseStatesOfProgram( program )')||
    !part.includes('attributeDivisors[ attribute ] !== meshPerAttribute')||
    !part.includes('cachedAttribute.data !== geometryAttribute.data')||
    !part.includes('currentState.index = index')||
    !part.includes('gl.disableVertexAttribArray( i )'))throw Error('Check Three binding state implementation');
- return source.slice(0,create)+`
+ return source.slice(0,get)+`
+   function getBindingState(geometry,program,material){
+     const first=bindingStates[geometry.id], wire=material.wireframe===true;
+     for(let s=first;s;s=s.next)if(s.program===program.id&&s.wireframe===wire)return s;
+     const s=createBindingState(createVertexArrayObject());
+     s.program=program.id;s.wireframe=wire;s.next=first;
+     return bindingStates[geometry.id]=s;
+   }
    // This belongs to the binding operation, not to the individual VAO.
    const required = new Uint8Array(maxVertexAttributes);
    function createBindingState(vao) {
-     return { object:vao, enabled:0, divided:0, extra:null, attributes:null, index:null };
+     return { object:vao, program:null, wireframe:false, next:null, enabled:0, divided:0, extra:null, attributes:null, index:null };
    }
    // Each state has a fixed linked program. Its active attribute order
    // cannot change. Keep the interleaved data identity alongside the
@@ -45,7 +60,12 @@ export function compactBindingCache(source){
    }
    function saveCache(object,geometry,program,index){
       const s=currentState;
-      if(s.attributes)s.attributes.length=0;else s.attributes=[];
+      if(!s.attributes){
+         let n=0;
+         const fields=program.getAttributes();
+         for(const key in fields)if(fields[key].location>=0)n+=2;
+         s.attributes=new Array(n);
+      }
       references(object,geometry,program,s.attributes,true);
       s.index=index;
    }
@@ -83,5 +103,31 @@ export function compactBindingCache(source){
          }
       }
    }
- `+source.slice(end);
+ `+source.slice(end,dispose)+`
+   // Unlink even the current VAO. Do not retain the rest of its chain
+   // through an old currentState. The next draw binds a fresh VAO.
+   function release(id,program){
+     let prev;
+     for(let s=bindingStates[id];s;){
+       const after=s.next;
+       if(program===undefined||s.program===program){
+         deleteVertexArrayObject(s.object);
+         if(s===currentState)currentState=defaultState;
+         if(prev)prev.next=after;
+         else if(after)bindingStates[id]=after;
+         else delete bindingStates[id];
+         s.next=null;
+       }else prev=s;
+       s=after;
+     }
+   }
+   function dispose(){
+     reset();
+     for(const id in bindingStates)release(id);
+   }
+   function releaseStatesOfGeometry(geometry){release(geometry.id);}
+   function releaseStatesOfProgram(program){
+     for(const id in bindingStates)release(id,program.id);
+   }
+ `+source.slice(reset);
 }

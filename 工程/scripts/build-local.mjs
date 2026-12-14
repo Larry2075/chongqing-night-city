@@ -1,4 +1,5 @@
 // Standalone, no HTTP server, no external requests, no persistent browser cache.
+import {retireBuilders} from './retire-builders.mjs';
 import {compactBindingCache} from './binding-cache.mjs';
 import {encode,decode} from './packet.mjs';
 import {build} from 'esbuild';
@@ -43,6 +44,15 @@ const textureGuard={name:'texture-storage-r170',setup(b){
    const draw='function drawBuffers( renderTarget, framebuffer ) {';
    if(path.endsWith('three.module.js')){
      contents=compactBindingCache(shaderConstants(contents));
+     // The vehicle probe renders its six faces sequentially, with a
+     // full depth clear before every draw. Keep six colour attachments
+     // but only one depth surface, shared by their framebuffers.
+     const check='if ( renderTargetProperties.__webglDepthbuffer[ i ] === undefined ) {';
+     const dispose='if ( renderTargetProperties.__webglDepthbuffer ) _gl.deleteRenderbuffer( renderTargetProperties.__webglDepthbuffer[ i ] );';
+     if(!contents.includes(check)||!contents.includes(dispose))throw Error('Check cube depth sharing after upgrading Three.js');
+     contents=contents.replace(check,`if(renderTarget.sequentialFaces&&i)
+         renderTargetProperties.__webglDepthbuffer[i]=renderTargetProperties.__webglDepthbuffer[0];
+       ${check}`).replace(dispose,`if(!renderTarget.sequentialFaces||i===0){ ${dispose} }`);
      // r170 shares the copy loop between uniform types. Start matrix
      // and vec3 caches as double arrays so the first integer zero
      // cannot specialise them to boxed elements. NaNs force first upload.
@@ -84,14 +94,18 @@ try{
  const result=await build({
    absWorkingDir:root,entryPoints:['src/play.js'],bundle:true,platform:'browser',target:['es2022','safari16.4'],
    format:'esm',splitting:false,minify:true,legalComments:'none',charset:'ascii',write:false,metafile:true,
-   plugins:[textureGuard,await terrainPlugin(directory,root),await surveysPlugin(directory,root)]
+   plugins:[textureGuard,await terrainPlugin(directory,root),await surveysPlugin(directory,root),retireBuilders()]
  });
  // esbuild leaves non-ASCII road names in regular expressions intact.
  // Spell BMP ideographs as escapes so a few names cannot force the whole
  // retained module source to use two bytes per code unit.
  const source=result.outputFiles[0].text.replace(/[\u3400-\u9fff]/g,c=>'\\u'+c.charCodeAt(0).toString(16));
  if(/[^\x00-\x7f]/.test(source))throw Error('Expected single-byte game source');
- const program=Buffer.from(source);
+ // Keep strict semantics and top-level await in a single-use function.
+ // A module-map entry can pin the entire initialiser after the world is
+ // built. This entry point has no imports or exports after bundling.
+ const program=Buffer.from("'use strict';document.currentScript.enterCity=async()=>{\n"+source+"\n};");
+
  if(/fetch\(|import\.meta\.url/.test(result.outputFiles[0].text))throw Error('Runtime network dependency');
  const js=gzipSync(program,{level:9});
  const entries=(await readdir(scratch)).filter(f=>f.endsWith('.bin')).sort();

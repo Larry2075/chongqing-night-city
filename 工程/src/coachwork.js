@@ -64,7 +64,9 @@ export function vehicleShape(bus,detail,taxi){
       });
    }
    if(!detail){
-     ring(rubber,[[-.058,r],[.049,r],[.049,0]],6);return;
+     const f=bus?.074:.082;
+     ring(rubber,[[-.055,r],[.049,r],[.049,f]],8);
+     ring(alloy,[[.049,f],[.052,0]],8);return;
    }
    ring(rubber,[[-.055,r*.951],[-.041,r],[.028,r],[.039,r*.96],[.047,r*.876],[.048,r*.657]],20);
    ring(seal,[[.04,r*.68],[.04,0]],15);
@@ -89,23 +91,61 @@ export function vehicleShape(bus,detail,taxi){
  }
 
  if(!detail){
-   // The silhouette, running lights and glazing survive a long view.
-   // Eliminate hidden box faces and individual brake disc triangles.
+   // Beyond reading distance keep the same roof, waist and lamp lines.
+   // The next tier uses single-surface insets in place of deep recesses.
+   const lip=(tag,s,start,end)=>{
+     const [x,y,z,h]=start,[X,Y,Z,H]=end;
+     tile(tag,[x,y,s*z],[X,Y,s*Z],[x,y+h,s*z],[X,Y+H,s*Z]);
+   };
    if(bus){
-     shell(paint,[[-.813,.058,.311,.543,.302],[-.75,.041,.338,.572,.328],
-       [.746,.042,.34,.571,.328],[.806,.081,.3,.524,.291]],true);
-     shell(glass,[[-.815,.258,.314,.507,.31],[-.75,.247,.346,.514,.337],
-       [.742,.252,.348,.509,.34],[.817,.231,.293,.487,.282]],true);
+     shell(paint,[[-.806,.046,.314,.557,.294],[-.744,.037,.344,.573,.322],
+        [.741,.037,.344,.573,.322],[.806,.061,.297,.546,.281]],true);
+     shell(glass,[[-.813,.241,.311,.516,.303],[-.75,.218,.356,.544,.336],
+       [.742,.216,.358,.541,.334],[.817,.213,.304,.501,.281]],true);
+     shell(ivory,[[-.634,.572,.266,.618,.263],[.186,.572,.266,.618,.263]],true);
+     panel(grille,.812,.126,0,.58,.051);
+     panel(vent,-.812,.14,0,.57,.074);
+     panel(sign,.821,.46,0,.532,.081);
+     panel(sign,-.816,.46,0,.524,.073);
+     panel(plate,.822,.108,0,.143,.04);
+     for(const s of sides){
+       for(let j=1;j<8;j++){
+         const x=-.739+j*.185;
+         stripe(trim,s,[[x-.009,.223,.36,.316,0,-.02],[x+.009,.223,.36,.316,0,-.02]]);
+       }
+       panel(lamp,.817,.169,s*.218,.123,.032);
+       panel(tail,-.821,.189,s*.23,.048,.106);
+       stripe(ivory,s,[[-.736,.17,.352,.041],[.737,.17,.352,.041]]);
+     }
    }else{
-     shell(paint,[[-.808,.109,.284,.307,.262],[-.672,.089,.33,.335,.285],
-        [.621,.08,.325,.309,.271],[.788,.118,.263,.242,.232]],true);
-     shell(glass,[[-.609,.31,.265,.357,.251],[-.286,.321,.294,.493,.235],
-       [.154,.3,.291,.481,.223],[.481,.287,.267,.32,.231]],true);
-     tile(paint,[-.31,.497,-.23],[.174,.485,-.223],[-.31,.497,.23],[.174,.485,.223]);
-   }
-   for(const s of sides){
-     panel(lamp,bus?.823:.804,bus?.18:.224,s*.214,bus?.119:.122,.035);
-     panel(tail,-.822,bus?.19:.253,s*.217,.104,.04);
+     shell(paint,[[-.81,.091,.268,.32,.248],[-.719,.083,.324,.34,.303],
+       [-.479,.083,.335,.338,.311],[.46,.08,.334,.306,.307],
+       [.669,.081,.321,.287,.296],[.792,.096,.261,.253,.24]],true);
+     shell(glass,[[-.626,.312,.274,.354,.243],[-.291,.313,.303,.492,.235],
+        [.14,.287,.306,.487,.229],[.463,.275,.267,.31,.231]],true);
+     tile(paint,[-.312,.502,-.23],[.158,.494,-.226],[-.312,.502,.23],[.158,.494,.226]);
+     panel(grille,.797,.165,0,.53,.119,.004);
+     panel(trim,.802,.099,0,.526,.037);
+     panel(chrome,.804,.248,0,.336,.009);
+     panel(piano,-.813,.254,0,.551,.066);
+     panel(tail,-.817,.265,0,.533,.016);
+     panel(trim,-.815,.104,0,.507,.042);
+     panel(plate,-.818,.181,0,.164,.048);
+     panel(plate,.807,.171,0,.164,.048);
+     for(const s of sides){
+       stripe(trim,s,[[-.39,.08,.329,.036],[.39,.08,.329,.036]]);
+       panel(lamp,.804,.224,s*.189,.162,.022);
+       lip(piano,s,[.795,.193,.261,.066],[.688,.228,.32,.048]);
+       lip(lamp,s,[.804,.215,.27,.022],[.69,.253,.323,.013]);
+       lip(tail,s,[-.819,.252,.265,.026],[-.706,.277,.334,.022]);
+       stripe(pillar,s,[[-.094,.309,.309,.186,0,-.07],[-.062,.309,.309,.186,0,-.07]]);
+       panel(seal,.291,.348,s*.344,.1,.039);
+     }
+     // Cab-only livery folds into a degenerate triangle for saloons.
+     for(const s of sides)stripe(25,s,[[-.384,.138,.336,.087],[.38,.138,.336,.087]]);
+     shell(25,[[-.143,.491,.144,.568,.127],[-.017,.49,.144,.568,.126]],true);
+     panel(26,.001,.534,0,.241,.052);
+     panel(26,-.15,.534,0,.241,.052);
    }
  }else if(bus){
    coach({grid,shell,box,tile,panel,stripe});
@@ -242,7 +282,25 @@ function saloon({grid,shell,box,tile,panel,stripe},taxi){
  box(trim,-.773,.087,0,.082,.041,.444);
  panel(chrome,-.818,.207,0,.211,.005);
  panel(trim,.805,.123,0,.341,.03);
- if(!taxi)panel(tail,-.823,.267,0,.224,.006);
+ if(!taxi){
+   panel(tail,-.823,.267,0,.224,.006);
+   // Trim variants share the high-detail saloon vertex buffer. The
+   // luggage runners follow the longer, taller roof of the crossover.
+   for(const s of sides){
+      box(27,-.112,.513,.193*s,.448,.014,.018);
+      for(const x of [-.313,.086])box(28,x,.50,.193*s,.043,.022,.023);
+      stripe(28,s,[[-.38,.09,.332,.041],[.371,.09,.332,.041]]);
+      for(const x of [-.514,.514])grid(28,14,1,(u,v)=>{
+        const a=PI*(.025+.95*u);
+        return [x+(.14+.014*v)*cos(a),.116+(.14+.014*v)*sin(a),s*(at(x+cos(a)*.135)[1]+.003)];
+      });
+   }
+   box(28,-.393,.487,0,.064,.015,.435);
+   panel(29,.808,.236,0,.435,.008);
+   // Narrow lower spoiler, hatch glass trim and rear reflector.
+   box(30,-.754,.349,0,.079,.014,.528);
+   panel(31,-.819,.311,0,.456,.012);
+ }
  panel(grille,.798,.181,0,taxi?.363:.332,taxi?.135:.126,.013);
  panel(chrome,.814,.244,0,.246,.006);
  panel(alloy,.816,.222,0,.038,.013);

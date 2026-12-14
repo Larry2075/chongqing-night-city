@@ -5,11 +5,32 @@ export function exerciseRoutes({stops,food}){
  const check=(v,msg)=>{if(!v)throw Error(msg);};
  const step=.04;
  const clamp=n=>Math.max(-1,Math.min(1,n));
- let drives=0,passages=0,walks=0;
+ let drives=0,passages=0,walks=0,trials=0;
  g.paused=false;
  // Follow each course with a lookahead that shortens before sharp corners.
  for(const def of jobs){
-    if(def.sea)continue;
+    if(def.sea||def.course||def.circuit)continue; // separate full-length water, lower deck and underground trials
+    if(def.rough){
+      // Use the same throttle and steering as a player, over actual
+      // hillsides. There is no road spline to follow or snap to here.
+      const saved=g.save.model;
+      for(const model of [0,1,2])for(const fast of [false,true]){
+        g.save.model=model;cq.car.choose(model);
+        mission.warp(def.id);simulate(0,{});action('KeyE');simulate(0,{});
+        const before=g.save.runs,tag=def.id+' '+model+' '+fast;
+        check(g.job?.def.id===def.id,'start '+tag);
+        const target=fast?22:model===2?13:14;
+        for(let i=0;i<3600&&g.job;i++){
+          const error=angle(Math.atan2(g.aim.x-m.x,g.aim.z-m.z)-m.heading);
+          const turn=clamp(error*(model===2?3.5:3.75));
+          simulate(.035,{turn,gas:+(m.speed<target),fast,stop:+(m.speed>target+1.1)});
+          check(Number.isFinite(m.y)&&m.y>0&&m.air<.59&&Math.abs(m.bank)<.7&&Math.abs(m.pitch)<.7,'contact '+tag);
+        }
+        check(!g.job&&g.save.runs>before&&g.save.records[def.id]?.stars,'finish '+tag);
+        trials++;
+      }
+      g.save.model=saved;cq.car.choose(saved);continue;
+    }
     mission.begin(def,true);simulate(0,{});
     const {road:r,dir,id}=def;
     for(let k=0;k<5500&&g.job;k++){
@@ -82,6 +103,28 @@ export function exerciseRoutes({stops,food}){
     check(g.foot,'disembark');walk(b);
     if(a!==b){mission.visit(a);walk(b);}
  }
+ // Walk up and back down both sides of the theatre, including the turn
+ // at the split landing. Also verify that the closed doors block passage.
+ let foyers=0;
+ for(const side of [-1,1]){
+   const x=92+1.3*side,z=277.5,end=92+11.83*side;
+   const y=cq.floor.level(x,z,cq.district.soil.height(x,z),true,.52);
+   mission.warp('qian',807,-1.93,-1);cq.onFoot(x,y,z,0);paint(.016,{});
+   const path=[[x,z],[x,282.51],[end,282.51],[end,285.79],[87,285.79],[87,288.17]];
+   for(const [u,v] of [...path.slice(1),...path.slice(0,-1).reverse()]){
+     let d=Infinity;
+     for(let k=0;k<450;k++){
+       d=Math.hypot(p.x-u,p.z-v);if(d<.066)break;
+       p.yaw=Math.atan2(u-p.x,v-p.z);simulate(.028,{gas:1,fast:d>.45});
+     }
+     check(d<.066,'theatre stair '+side+' near '+[u,v]);
+     if(v===288.17){
+       check(Math.abs(p.y-17.64)<.015&&cq.floor.solid(87,p.y+.29,288.52,.098),'theatre foyer');
+       paint(.015,{});
+     }
+   }
+   check(Math.abs(y-p.y)<.072,'theatre return');foyers++;
+ }
  const q=food[0].place;
  mission.warp('hongya',709.2,2.064,1);
  cq.onFoot(q.x,q.y,q.z,-Math.PI/2-.333,-.091);simulate(.011,{});
@@ -99,5 +142,5 @@ export function exerciseRoutes({stops,food}){
     action('KeyF');simulate(.02,{});
  }
  check(g.save.snacks===31,'snacks');
- return {drives,passages,race:true,walks,dishes:food.length};
+ return {drives,trials,passages,race:true,walks,foyers,dishes:food.length};
 }

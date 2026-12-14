@@ -1,5 +1,6 @@
-import {sunlight,day,gold} from './sun.js';
-import {glazing,urbanGlass} from './glazing.js';
+import {screenPaint} from './guildhall.js';
+import {sunlight} from './sun.js';
+import {glazing} from './glazing.js';
 import * as THREE from 'three';
 import {facadeVertex} from './facade-quads.js';
 
@@ -18,7 +19,8 @@ export function waterfrontMaterials(){
   haiyun:['#30383d','#182b3c',.23,.82],jiliang:['#393a36','#172c36',.09,.72],
   tianjiao:['#373438','#20323b',.17,.68],slab:['#333535','#152b32',.28,.56],
   office:['#343a3a','#192d38',.04,.86],market:['#3c3932','#1b2c37',.06,.54],
-  tower:['#363638','#182c35',.21,.76],housing:['#3e3a35','#1b2a30',.25,.53]
+  tower:['#363638','#182c35',.21,.76],housing:['#3e3a35','#1b2a30',.25,.53],
+  ruiling:['#c7523b','#193932',.28,.52]
  };
  const styles=themes.map(({wall,frame,sill},i)=>({
    wall,glass:i===4?'#243d55':'#20303d',frame,sill,
@@ -51,6 +53,7 @@ export function waterfrontMaterials(){
        float r=fw*.5;
        return clamp((min(v+r,size)-max(v-r,-size))/fw,0.,1.);
      }
+     ${screenPaint}
      void main(){
        int style=int(info.y);
        vec2 pane=size[style];
@@ -59,9 +62,30 @@ export function waterfrontMaterials(){
        float near=1.-smoothstep(.12,.82,scale);
        float fade=smoothstep(.58,1.73,scale);
        float side=dot(face,vec3(.74,0.,.56));
+       if(style==14){
+         vec2 q=abs(f);
+         float glass=strip(f.x,.211,fw.x)*strip(f.y,.272,fw.y);
+         float lip=strip(f.x,.232,fw.x)*strip(f.y,.297,fw.y);
+         float split=strip(f.x,.017,fw.x);
+         vec2 lozenge=abs(fract((f.xx+vec2(f.y,-f.y))*11.+.5)-.5);
+         float lattice=max(strip(lozenge.x,.095,scale*11.),strip(lozenge.y,.095,scale*11.));
+         vec3 panel=mix(vec3(.007,.021,.022),vec3(.027,.136,.117),max(lattice,split)*near);
+         float wash=1.-.39*smoothstep(.563,1.,bay.y/info.z);
+         vec3 plaster=mix(masonry[style]*wash,vec3(.102,.019,.011),lip);
+         vec3 light=vec3(.68+.291*side,.64+.243*side,.672+.19*side);
+         vec3 jade=mix(plaster,panel,glass);
+         gl_FragColor=vec4(mix(jade*vec3(.42,.47,.48),jade*light,day),1.);return;
+       }
+       if(style==3){gl_FragColor=vec4(hall(face,fw,f,side),1.);return;}
        vec2 unit=floor(bay)+vec2(info.x,13.*floor(12.*side));
        float room=rand2(unit),shade=rand2(unit+7.32);
-       bool brick=style==2||style==3;
+       float lot=rand2(vec2(info.x,77.));
+       float col=rand2(vec2(floor(bay.x*.5),info.x+59.));
+       float floorGroup=floor(bay.y*.5);
+       float level=bay.y/info.z;
+       float crown=info.z-bay.y;
+       float far=1.-fade;
+       bool brick=style==2;
        bool glassWall=style==4||style==6||style==10;
        bool balcony=style==8||style==9;
        vec3 view=normalize(viewDir);
@@ -105,6 +129,36 @@ export function waterfrontMaterials(){
          windowColor=glass[style]*.33+reflection*coating;
          windowColor*=1.-.36*furniture*near;
          windowColor+=vec3(.087,.078,.063)*curtain*near;
+         // Paint and metal have very different daylight albedos. Keep
+         // groups of piers readable beyond the individual window LOD.
+         if(style>=6){
+           vec3 concrete=mix(vec3(.555,.465,.365),vec3(.492,.535,.563),lot);
+           vec3 band=mix(vec3(.238,.162,.128),vec3(.124,.194,.215),lot);
+           float trim=step(.67,col);
+           float belt=max(1.-smoothstep(.082,.158,crown),
+              strip(fract(bay.y*.166667)-.025,.019,fw.y*.166667)*far);
+           float corner=1.-smoothstep(.067,.23,min(bay.x,info.w-bay.x));
+           float groove=1.-.141*strip(f.y+.446,.036,fw.y)*near;
+           if(glassWall){
+             wall=mix(vec3(.211,.268,.286),vec3(.443,.484,.488),col);
+             windowColor+=vec3(.028,.052,.061)*(.64+.36*shade);
+           }else{
+             if(style==11)concrete*=vec3(.829,.695,.601);
+             wall=mix(concrete,band,trim*.767+.081*shade);
+             wall*=.881+.13*rand2(vec2(floorGroup,info.x))*far;
+             wall*=1.-.43*strip(f.y-.364,.064,fw.y)*trim*far;
+             if(balcony||style==12){
+               float reveal=strip(abs(f.x)-pane.x-.028,.035,fw.x);
+               wall*=1.-.235*near*reveal;
+               float shutter=strip(f.x+.395,.069,fw.x)*strip(f.y+.073,.213,fw.y);
+               wall=mix(wall,band*(.75+.38*step(.29,fract(bay.y*11.))),shutter*near*step(.53,col));
+               windowColor*=.711+.289*shade;
+             }
+           }
+           wall=mix(wall,mix(concrete*1.225,band,trim),max(belt,corner*near));
+           wall*=groove*(.681+.319*smoothstep(.01,.363,level));
+           wall+=.05*lip*near;
+         }
          wall*=1.-.197*opening.x*strip(f.y+pane.y+.066,.049,fw.y)*near;
        }
        windowColor=mix(windowColor,frame[style]*light,near*divided);
@@ -112,6 +166,21 @@ export function waterfrontMaterials(){
        vec3 c=mix(wall,windowColor,coverage);
        float sillLight=strip(f.y+pane.y+.022,.015,fw.y)*opening.x;
        c+=sill[style]*light*sillLight*.68*near;
+       // Recesses at the mechanical floor and a warm, shielded edge
+       // on the tallest roofs. Reserve the opening below for balconies.
+       if(style>=6&&info.z>=19.){
+         float lip=strip(crown-.131,.051,fw.y);
+         float plant=strip(crown-.469,.255,fw.y)*far;
+         float louvers=strip(fract(bay.y*8.)-.5,.39,fw.y*8.);
+         if(day>.5){
+           c=mix(c,vec3(.106,.139,.153)*(.67+.58*louvers),plant*.91);
+           c+=vec3(.337,.276,.232)*lip;
+         }else{
+           vec3 accent=mix(vec3(.967,.516,.163),vec3(.51,.793,1.),lot);
+           c=c*(1.-.78*plant)+accent*lip*.836;
+           c+=accent*.083*strip(crown-.274,.263,fw.y);
+         }
+       }
        if(balcony){
          float rail=strip(f.y+pane.y-.087,.008,fw.y);
          float rod=strip(fract(bay.x*6.)-.5,.052,fw.x*6.)*step(f.y,-pane.y+.087);

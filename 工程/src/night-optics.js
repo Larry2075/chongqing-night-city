@@ -1,14 +1,17 @@
+import {pool} from '../data/gailan-basin.js';
+import {resolveDisplay} from './display-edges.js';
 import {waterVisibility} from './water-visibility.js';
 import {EAST_SCALE,NORTH_SCALE} from '../data/site-survey.js';
 import {carReflection} from './reflections.js';
 import {day,mode,gold,sun,sunlight,skyCode} from './sun.js';
+import {joints,silhouetteShader} from './actor-shadow.js';
 import {daylight} from './daylight.js';
-import {streetShadows,shadowCode} from './shadow.js';
+import {peopleShadows,streetShadows,shadowCode} from './shadow.js';
 import {dusk} from './atmosphere.js';
 import {riverLight,atmosphere,rings} from './river-light.js';
 import * as T from 'three';
 
-import {bikeMode,interior,carPosition,carMotion,foot,driveFade,skiff,propeller} from './vehicle-state.js';
+import {bikeMode,interior,carPosition,carGround,carMotion,foot,driveFade,skiff,propeller} from './vehicle-state.js';
 const fullscreen='varying vec2 uv0; void main(){uv0=uv;gl_Position=vec4(position.xy,0.,1.);}';
 const noise=`float hash12(vec2 a){
  vec3 p=fract(a.xyx*vec3(.1031,.1030,.0973));
@@ -30,10 +33,11 @@ float clouds(vec2 p){
 const nightShader=`
 uniform sampler2D image,zbuffer,glareBuffer,veil,localLight;
 uniform vec2 px;
+uniform vec2 firstPixel;
 uniform mat4 rayBasis,vp;
 uniform vec3 eye;
 uniform float time,camNear,camFar,dusk,driveFade,interior,bikeMode;
-uniform vec4 carPosition,carMotion,footPoint;
+uniform vec4 carPosition,carGround,carMotion,footPoint;
 varying vec2 uv0;
 ${noise}
 float linearZ(float z){return camNear*camFar/(camNear+(1.-z)*(camFar-camNear));}
@@ -100,70 +104,36 @@ vec3 film(vec3 c){
  vec3 a=c*(2.19*c+.16)/(c*(2.06*c+.78)+.175);
  return clamp(a,0.,1.);
 }
-// Filter an edge in the existing HDR colour buffer before the optical
-// pass. A local, bounded intensity keeps a single hot lamp from smearing.
-// The normal and depth used for reflections stay at the original pixel.
-vec3 shoulder(vec3 x){return sqrt(x/(x+.32));}
-float level(vec3 x){return dot(x,vec3(.29,.59,.12));}
-float lumaAt(vec2 v){return level(shoulder(texture2D(image,v).rgb));}
-float extent(vec2 mid,vec2 crossUV,vec2 stepUV,float midLevel,float limit,out float delta){
- float dist=1.;
- for(int k=0;k<5;k++){
-   vec2 here=mid+dist*stepUV;
-   // Measure both sides in the same bounded domain as the centre pair.
-   // Interpolating HDR first would turn a single streetlamp into two ends.
-   delta=.5*(lumaAt(here)+lumaAt(here+crossUV))-midLevel;
-   if(abs(delta)>=limit)return dist;
-   dist+=k<2?1.:2.;
- }
- return 10.;
-}
-vec3 antialias(vec2 uv,vec3 rgb){
- vec2 dx=vec2(px.x,0.),dy=vec2(0.,px.y);
- vec3 l=shoulder(texture2D(image,uv-dx).rgb),r=shoulder(texture2D(image,uv+dx).rgb);
- vec3 b=shoulder(texture2D(image,uv-dy).rgb),t=shoulder(texture2D(image,uv+dy).rgb);
- vec3 m=shoulder(rgb);
- float L=level(l),R=level(r),B=level(b),T=level(t),M=level(m);
- float hi=max(max(L,R),max(T,B)),lo=min(min(L,R),min(T,B));
- float span=max(M,hi)-min(M,lo);
- if(span<max(.029,.087*hi))return rgb;
- float nw=lumaAt(uv-dx+dy),ne=lumaAt(uv+dx+dy);
- float sw=lumaAt(uv-dx-dy),se=lumaAt(uv+dx-dy);
- float vertical=abs(nw+ne-2.*T)+abs(sw+se-2.*B)+2.*abs(L+R-2.*M);
- float horizontal=abs(nw+sw-2.*L)+abs(ne+se-2.*R)+2.*abs(T+B-2.*M);
- bool isV=vertical>horizontal;
- vec2 across=isV?dx:dy,along=isV?dy:dx;
- float a=isV?L:B,c=isV?R:T;
- bool positive=abs(c-M)>abs(a-M);
- vec3 toward=positive?(isV?r:t):(isV?l:b);
- float other=positive?c:a,average=(M+other)*.5;
- float limit=max(.008,.27*abs(other-M));
- vec2 p=across*(positive?1.:-1.);
- float v1,v2;
- float left=extent(uv,p,along,average,limit,v1),right=extent(uv,p,-along,average,limit,v2);
- float w=.5-min(left,right)/(left+right);
- if((left<right?v1:v2)*(M-average)>0.)w=0.;
- float neighborhood=(2.*(L+R+T+B)+nw+ne+sw+se)/12.;
- float subpixel=smoothstep(.045,.84,abs(neighborhood-M)/span);
- float blend=max(w,subpixel*subpixel*.52);
- vec3 q=mix(m,toward,blend);
- q=mix(q,.25*(l+r+b+t),.105*subpixel+.035);
- q*=q;
- return .32*q/max(vec3(.0001),1.-q);
+// A fragment quad can straddle a cable and the sky, or a pedestrian and
+// the road. Prefer the neighbour at matching depth for the two tangents.
+// When both sides are discontinuities, orient the subpixel face toward
+// the eye rather than lighting it as a ground plane.
+vec3 tangentAt(vec2 uv,vec2 offset,vec3 axis,vec3 stepRay,float z){
+ float ahead=depthAt(uv+offset),back=depthAt(uv-offset);
+ bool f=abs(ahead-z)<abs(back-z);
+ float a=f?ahead:back;
+ if(abs(a-z)>length(stepRay)*z*11.)return stepRay*z;
+ return stepRay*a+axis*(f?a-z:z-a);
 }
 ${skyCode}
 ${shadowCode}
+${silhouetteShader}
 ${daylight}
 void main(){
  // Source survey coordinates are east / up / north. Present the corrected
  // handedness once, without changing the shared reflection projection.
- vec2 uv=vec2(1.-uv0.x,uv0.y);
+ vec2 screen=gl_FragCoord.xy+firstPixel;
+ float last=float(textureSize(image,0).x)-.5;
+ vec2 uv=vec2(1.-clamp(screen.x,.5,last)*px.x,clamp(screen.y*px.y,px.y*.5,1.-px.y*.5));
  float d=texture2D(zbuffer,uv).r;
  float z=linearZ(d);
  vec3 axis=worldRay(uv),p=eye+axis*z,ray=normalize(axis);
  float dist=length(axis)*z;
  vec3 color=texelFetch(image,ivec2(uv*vec2(textureSize(image,0))),0).rgb;
  vec3 ax=-dFdx(p),ay=dFdy(p);
+ vec3 dx=-dFdx(axis),dy=dFdy(axis);
+ if(dot(ax,ax)>dot(dx,dx)*z*z*2.81)ax=tangentAt(uv,vec2(px.x,0.),axis,dx,z);
+ if(dot(ay,ay)>dot(dy,dy)*z*z*2.81)ay=tangentAt(uv,vec2(0.,px.y),axis,dy,z);
  vec3 n=normalize(cross(ax,ay)+vec3(0.,.00000001,0.));
  float foot=max(.0008,min(length(ax),length(ay)));
  float range=dist;
@@ -171,11 +141,11 @@ void main(){
  if(day>.5){gl_FragColor=vec4(daylightFrame(uv,color,p,n,ray,dist,z,foot,sky),1.);return;}
  if(sky)color=skyline(ray);
  else{
-   color=antialias(uv,color);
    // A depth-buffer step grows as z². Use the projected vertical error
    // near the river plane instead of a constant cutoff at high altitude.
    float bank=.27+min(1.24,abs(eye.y)*z*(1.8e-7/camNear));
-   if(p.y>bank){
+   bool creek=p.z>1167.&&p.z<1262.&&p.x< -179.&&p.x> -418.&&abs(p.y-${pool.toFixed(3)})<.011;
+   if(p.y>bank&&!creek){
      vec2 lightUV=(p.xz+vec2(155.,290.))*1.34/1024.;
      vec2 lightRB=texture2D(localLight,clamp(lightUV,.002,.998)).rg;
      vec3 local=vec3(lightRB.r,dot(lightRB,vec2(.41,.65)),lightRB.g);
@@ -188,13 +158,23 @@ void main(){
      float under=1.-smoothstep(5.,28.,abs(p.z-5.));
      color+=vec3(.026,.008,.0018)*bounce*along*under*diffuse*(.35+.65*up);
      bool vehicle=carPosition.y>0.&&distance(p.xz,carPosition.xz)<(bikeMode>.5?.446:.966)&&p.y>carPosition.y+.048&&p.y<carPosition.y+.66;
-     if(range<200. && up>.91 && p.y<33. && energy<.33 && !vehicle){
-       color=wetStreet(color,p,ray,n,range,foot);
+     float cloth=0.;
+     if(footPoint.w>1.5&&footPoint.y>0.&&distance(footPoint.xyz,p)<1.12){
+       cloth=tailored(p-footPoint.xyz);
+     }
+     // The packed HDR buffer has no spare alpha. A grass blade's green
+     // channel dominates red; wet tiles, stone and asphalt retain blue.
+     // Reject leafy slopes before tracing the reflection ray.
+     if(cloth<.3&&range<200. && up>.91 && p.y<33. && energy<.33 && !vehicle){
+       float leaf=smoothstep(.148,.291,1.-color.r/max(.0032,color.g))*
+         smoothstep(.696,.823,color.g/max(.0032,color.b));
+       if(leaf<.988)color=mix(wetStreet(color,p,ray,n,range,foot),color,leaf);
      }
      if(footPoint.y>0. && range<3.){
        vec3 d=p-footPoint.xyz;
        float ground=1.-smoothstep(.017,.11,abs(d.y));
-       color*=1.-.82*exp(-dot(d.xz,d.xz)*58.)*up*ground;
+       if(footPoint.w>1.5&&dot(d,d)<.21)color*=1.-soleShadow(d)*up;
+       else color*=1.-.53*exp(-dot(d.xz,d.xz)*58.)*up*ground;
      }
      // World-space headlamps and brake lights follow the actual deck slope.
      // Lighting existing depth samples costs no extra shadow map or draw pass.
@@ -202,18 +182,20 @@ void main(){
        vec2 q=p.xz-carPosition.xz;
        float a=dot(q,carMotion.xy);
        float b=abs(dot(q,vec2(carMotion.y,-carMotion.x)));
-       float altitude=p.y-carPosition.y-a*carPosition.w;
+       float tilt=dot(q,vec2(carMotion.y,-carMotion.x))*carGround.x;
+       float altitude=p.y-carPosition.y-a*carPosition.w-tilt-carGround.z;
        float road=1.-smoothstep(.038,.195,abs(altitude));
        bool bike=bikeMode>.5;
        float shade=bike?1.-smoothstep(-.034,.117,length(vec2(max(.0,abs(a)-.252),b))-.047):
           1.-smoothstep(.025,.19,max(b-.293,abs(a)-.673));
-       color*=1.-.81*shade*up*road;
+       color*=1.-.81*shade*up*road*exp(-carGround.y*3.48);
+       altitude-=carGround.y;
        if(a>(bike?.287:.64)){
          float y=abs((altitude-.125)/(a*.076+.19));
          float s=(b-(bike?0.:.218))/(.107+.247*a);
          float beam=exp(-s*s-y*y)*smoothstep(bike?.31:.68,bike?1.276:1.94,a)*(1.-smoothstep(5.,16.,a));
          vec3 tint=vec3(.82,.936,1.);
-         color+=beam*tint*(.053+.104*up+min(color*1.25,vec3(.27)));
+         color+=beam*tint*(1.-.613*cloth)*(.053+.104*up+min(color*1.25,vec3(.27)));
        }else if(a<(bike?-.298:-.43)){
          float l=-a-(bike?.343:.72);
          float s=(b-(bike?0.:.225))/(.064+.133*max(l,0.));
@@ -238,7 +220,7 @@ void main(){
        color+=dusk*min(vec3(.067),color*vec3(.27,.43,.57))*(.28+.72*high);
      }
      float height=1.-smoothstep(17.,41.,p.y);
-     color+=height*diffuse*(.016+.033*up+color*.29)*local;
+     color+=height*diffuse*(1.-.21*cloth)*(.016+.033*up+color*.29)*local;
      // Break up the hard edge of cool uplight beneath the galleries.
      color*=1.-.14*diffuse*(1.-up)*exp(-abs(p.y-5.9)*.63);
      float detail=1.-smoothstep(.025,.37,foot);
@@ -247,7 +229,7 @@ void main(){
        float m=field(plane*vec2(13.,21.))-.5;
        float stains=field(plane*vec2(3.35,.65))-.5;
        float grit=hash12(floor(plane*74.))-.5;
-       color*=1.+(m*.174+stains*.26+grit*.14)*detail*diffuse;
+       color*=1.+(m*.174+stains*.26+grit*.14)*detail*diffuse*(1.-.92*cloth);
      }
    }
    // Keep parallax on the surveyed ridges. High air clears faster than
@@ -290,22 +272,38 @@ void main(){
 }`;
 
 export const detail={value:0};
-export function nightRenderer(R,scene,w,h,mobile,{lightMap,reflectionExclusions,river,waterline}){
+export function nightRenderer(R,scene,w,h,mobile,{lightMap,reflectionExclusions,river,waterline,pedestrians},compressed){
  const floatOK=R.extensions.has('EXT_color_buffer_float');
  // Packed, positive HDR has the same storage cost as RGBA8 and preserves
  // subpixel highlights above 1.0.
  const format=floatOK?{format:T.RGBFormat,type:T.HalfFloatType,internalFormat:'R11F_G11F_B10F'}:{};
  const target=(factor,depthBuffer=false)=>new T.WebGLRenderTarget(Math.round(w/factor),Math.round(h/factor),{...format,depthBuffer});
- const color=target(1,true),mirror=target(mobile?3.5:2.6,true);
+ const color=target(1,true),mirror=target(mobile?3.65:3.32,true);
  color.depthTexture=new T.DepthTexture(w,h,T.UnsignedIntType);
  const tight=target(4),tmp=target(4),wide=target(12),tempWide=target(12);
  const mirrored=new T.PerspectiveCamera(),flip=new T.Matrix4().makeScale(1,-1,1);
  const flipPlane=flip.clone().setPosition(0,-.04,0);
+ const plane=new T.Vector4(),corner=new T.Vector4();
+ // Looking up from under a raised pool also sees the underside of its
+ // double-sided riverbed. Use the water plane as the near plane of this
+ // pass only. The y row transforms the plane through the scaled camera.
+ function clipBasin(datum){
+   const e=mirrored.matrix.elements,proj=mirrored.projectionMatrix;
+   plane.set(e[1],e[5],e[9],e[13]-datum+.002);
+   if(plane.w>-.002)return;
+   corner.set(Math.sign(plane.x),Math.sign(plane.y),1,1).applyMatrix4(mirrored.projectionMatrixInverse);
+   const scale=plane.dot(corner);
+   if(scale<.0002)return;
+   plane.multiplyScalar(2/scale);
+   const p=proj.elements;
+   p[2]=plane.x;p[6]=plane.y;p[10]=plane.z+1;p[14]=plane.w;
+   mirrored.projectionMatrixInverse.copy(proj).invert();
+ }
  mirrored.matrixAutoUpdate=false;
  const screen=new T.Scene(),flat=new T.OrthographicCamera(-1,1,1,-1,0,1);
  const quad=new T.Mesh(new T.PlaneGeometry(2,2),null);quad.frustumCulled=false;screen.add(quad);
  const uniforms=values=>Object.fromEntries(Object.entries(values).map(([key,value])=>[key,{value}]));
- const u=uniforms({carPosition,carMotion,footPoint:foot,image:color.texture,zbuffer:color.depthTexture,glareBuffer:tight.texture,veil:wide.texture,
+ const u=uniforms({firstPixel:new T.Vector2(),carPosition,carGround,carMotion,footPoint:foot,joints,image:color.texture,zbuffer:color.depthTexture,glareBuffer:tight.texture,veil:wide.texture,
    mirrorMap:mirror.texture,localLight:lightMap,px:new T.Vector2(1/w,1/h),mirPx:new T.Vector2(1/mirror.width,1/mirror.height),
    rayBasis:new T.Matrix4(),vp:new T.Matrix4(),eye:new T.Vector3(),time:0,camNear:0,camFar:0});
  // Perspective interpolation gives a stable water position even at the far
@@ -340,10 +338,12 @@ export function nightRenderer(R,scene,w,h,mobile,{lightMap,reflectionExclusions,
  const wantsMirror=waterVisibility(R,river,color);
  const capture=carReflection(R,scene,mobile,reflectionExclusions);
  const shades=streetShadows(R,scene,mobile,river);
- Object.assign(u,shades.uniforms,sunlight);
+ const people=peopleShadows(R,mirror,pedestrians);
+ Object.assign(u,shades.uniforms,people.uniforms,sunlight);
  u.bikeMode=bikeMode;u.dusk=dusk;u.driveFade=driveFade;u.interior=interior;
  const final=new T.ShaderMaterial({uniforms:u,vertexShader:fullscreen,fragmentShader:nightShader,
    defines:{AO_TAPS:mobile?4:10,SSR_TAPS:mobile?9:16},depthWrite:false,depthTest:false});
+ const present=resolveDisplay(R,screen,flat,quad,final,fullscreen);
  const blur=new T.ShaderMaterial({uniforms:uniforms({source:null,direction:new T.Vector2(),threshold:0}),vertexShader:fullscreen,
  fragmentShader:`varying vec2 uv0;uniform sampler2D source;uniform vec2 direction;uniform float threshold;
  void main(){
@@ -369,13 +369,16 @@ export function nightRenderer(R,scene,w,h,mobile,{lightMap,reflectionExclusions,
    // allocation budget. Fixed cameras always use the original 16:9 canvas.
    aspect=ratio;
    tier=detail.value;
-   const target=tier===1?Math.min(mobile?658:960,baseW):tier===2?(mobile?1120:1920):baseW;
+   // The HDR image, depth, reflections, light shafts and shadows are
+   // all pixel allocations. Bound their *combined* area in every aspect.
+   const high=mobile?1120:compressed?1600:1376;
+   const target=tier===1?Math.min(mobile?658:960,baseW):tier===2?high:Math.min(baseW,compressed?1440:1248);
    const width=Math.max(40,Math.round(Math.sqrt(target*target*(9/16)*ratio)));
    const height=Math.max(40,Math.round(width/ratio));
    if(w===width&&h===height)return;
    w=width;h=height;
    const down=(rt,factor)=>rt.setSize(Math.round(w/factor),Math.round(h/factor));
-   down(color,1);down(mirror,tier===1?4.6:mobile?3.5:2.6);
+   down(color,1);down(mirror,tier===1?4.6:mobile?3.65:3.32);
    down(tight,4);down(tmp,4);down(wide,12);down(tempWide,12);
    R.setSize(w,h,false);
    u.px.value.set(1/w,1/h);u.mirPx.value.set(1/mirror.width,1/mirror.height);
@@ -406,12 +409,18 @@ export function nightRenderer(R,scene,w,h,mobile,{lightMap,reflectionExclusions,
     capture(view);
     if(wantsMirror(view)){
       // Reflect both basis and projection. Keep camera shifts intact.
+      mirrored.userData.riverReflection=true;
+      // This valley and the main river are separated by a levee. Share
+      // the target and ease back to the river datum beyond the valley.
+      const shore=Math.max(-417-view.position.x,view.position.x+181,1169-view.position.z,view.position.z-1260);
+      flipPlane.elements[13]=pool*2-(2*pool+.04)*T.MathUtils.smoothstep(shore,12,67);
       mirrored.matrix.multiplyMatrices(flipPlane,view.matrixWorld).multiply(flip);
       mirrored.position.setFromMatrixPosition(mirrored.matrix);
       mirrored.matrixWorldNeedsUpdate=true;
       mirrored.projectionMatrix.copy(view.projectionMatrix);
       mirrored.projectionMatrix.elements[9]*=-1;
       mirrored.projectionMatrixInverse.copy(mirrored.projectionMatrix).invert();
+      if(flipPlane.elements[13]>0)clipBasin(flipPlane.elements[13]*.5);
       mirrored.near=view.near;mirrored.far=view.far;
       R.setClearColor(day.value?0xb5d7ea:0x172737,1);R.setRenderTarget(mirror);
       let n=0;
@@ -423,9 +432,10 @@ export function nightRenderer(R,scene,w,h,mobile,{lightMap,reflectionExclusions,
       for(let i=0;i<n;i++)mask[i].visible=true;
     }
     R.setClearColor(0x08111e,1);R.setRenderTarget(color);R.render(scene,view);
+    people.prepare(view,tier,foot.y>0?foot:carPosition);
     filter(color,tmp,1.95,0,day.value?2:1);filter(tmp,tight,0,2.35,0);
     filter(tight,tempWide,12,0,0);filter(tempWide,wide,0,13,0);
-    quad.material=final;R.setRenderTarget(null);R.render(screen,flat);
+    present(w,h);
  }
  draw.exclude=shades.exclude;draw.invalidate=shades.invalidate;return draw;
 }

@@ -1,27 +1,41 @@
-import {gailanxi,lineNine,throughStation} from './gailanxi.js';
+import {bankLanding,slipPath} from './shore-cut.js';
+import {approachRails} from './chaotian-gates.js';
+import {throughHill} from './chaotian-pass.js';
+import {riverApproach,arteries,passage} from './chaotian-plan.js';
+import {ringLane} from './ring-traffic.js';
+import {approach,outside} from './ring-plan.js';
+import {flyovers} from './flyovers.js';
+import {decks} from './structure-data.js';
+import {weiguo} from './danzishi.js';
+import {duishan,qiantai,uphillLink} from './duishan.js';
+import {lowerLinks} from './duishan-plan.js';
+import {gailanxi,lineNine} from './gailanxi.js';
 import {laneSides} from './lane-sides.js';
 import {fitLane} from './hill-lanes.js';
 import {signals} from './signals.js';
 import {fleet} from './motors.js';
 import {inTrafficRange,register,trafficFrame,finishFrame,speedLimit} from './traffic-rules.js';
 import {roadLamps} from './road-lamps.js';
-import {carriageSkin} from './railcar.js';
+import {crossingTrack,railPortals} from './rail-crossings.js';
+import {trackBeds} from './rail-bed.js';
+import {rollingStock} from './rolling-stock.js';
 import {strips} from './pavement.js';
 import * as THREE from 'three';
-import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {transportNetwork as network} from '../data/transport-network.js';
 import {buildAvenues} from './scenic-decks.js';
 import {commuters} from './streams.js';
 import {coastGrade,roadAt,routes,northStation,downtownWays,linkWays} from './scenic-roads.js';
+import {theatreBays} from './theatre-lot.js';
 import {parkingBays} from './kuixing-route.js';
 import {kuixingLevel} from './linjiang.js';
-import {terrainHeight,inside,geo} from './geography.js';
+import {terrainHeight} from './geography.js';
 import {coreHeight,levels,UNIT} from '../data/site-survey.js';
 import {addStreet} from './ground.js';
+import {lerp,rise} from './bank.js';
 import {archDeck} from './river-route.js';
 
 const clamp=THREE.MathUtils.clamp;
-export const railLevel=(key,x)=>key==='chaotianmen'?archDeck(x)-4.9:key==='qiansimen'?coreHeight(27.25)-2.45:23-2.45;
+export {railLevel} from './rail-crossings.js';
 const roadBridge=road=>road.name.includes('朝天门大桥')?'chaotianmen':road.name.includes('千厮门大桥')?'qiansimen':road.name.includes('东水门大桥')?'dongshuimen':null;
 // Road construction uses the original vertices. During playback only a flat
 // distance table and the interpolated transform of a vehicle are needed.
@@ -61,10 +75,22 @@ export function pathSampler(points) {
   };
 }
 
+// The elevation probes are consumed immediately. Their results never
+// enter a point array or traffic sampler, only the numeric ordinate does.
+const roadProbe={};
 function roadPoints(road) {
+  if(road.apron){
+    // OSM 458576565 is part of the paired avenue. Its outer lane
+    // diverges before way 919616010 starts. Ease out to the shared node
+    // with the measured heading of Wuhong Road, below the third level.
+    const r=routes.jianggai,[x,z]=road.points[0],s=r.nearest(x,z),p=r.sample(s);
+    const w=(x-p.x)*p.fz-(z-p.z)*p.fx;
+    return Array.from({length:15},(_,i)=>{
+      const t=i/14,q=r.sample(s-23*(1-t),.211+(w-.211)*t**3);
+      return [i===14?x:q.x,q.y+.011,i===14?z:q.z];
+    });
+  }
   const key=roadBridge(road),lower=road.name.includes('下层');
-  const start=road.points[0],finish=road.points.at(-1);
-  const bridgeY=road.bridge?Math.max(14,terrainHeight(start[0],start[1])+.8,terrainHeight(finish[0],finish[1])+.8):0;
   // These OSM bridge ways are the cantilevered lanes along the quay.
   // Their western end meets Jiabin Road, not the upper cross-river deck.
   const promenade=road.name==='嘉陵江滨江路';
@@ -72,23 +98,23 @@ function roadPoints(road) {
   const h=(x,z)=>{
     if(road.sourcewayId===804790949)return 7.138;
     if(road.sourcewayId===1381166529)return 8.10;
-    if(road.sourcewayId===230587100&&z>825&&z<941)return roadAt(x,z,-1,routes.north)?.height??8.5;
+    if(road.sourcewayId===230587100&&z>825&&z<941)return roadAt(x,z,-1,routes.north,roadProbe)?.height??8.5;
     if(road.sourcewayId===831047035)return kuixingLevel-.006;
     if(road.sourcewayId===831047034&&z>=-21.08)return 5.991;
     if(promenade)return coastGrade(x,z);
     if(border){
-      const near=roadAt(x,z);
+      const near=roadAt(x,z,-1,null,roadProbe);
       if(near&&near.distance<6&&!['crossing','arch'].includes(near.r.id))return near.height;
     }
     if(!key&&!road.bridge){
-      const p=roadAt(x,z);
+      const p=roadAt(x,z,-1,null,roadProbe);
       if(p&&p.bore>1&&p.distance<p.r.width*.5+5){
         const grade=terrainHeight(x,z)+.055;
         return Math.max(grade,p.height+3.28-Math.max(0,p.distance-p.r.width*.5-1.85)*.24);
       }
     }
     return key==='chaotianmen'?archDeck(x)-(lower?4.9:0)+.035:key==='qiansimen'?coreHeight(27.25)+.035:key==='dongshuimen'?23.035:
-    road.bridge?bridgeY:terrainHeight(x,z)+.055;
+    terrainHeight(x,z)+.055;
   };
   const out=[];
   for(let i=1;i<road.points.length;i++) {
@@ -104,6 +130,20 @@ function roadPoints(road) {
   // The mapped one-way street stops short of Jiabin Road at its western
   // entrance. Join the final four metres to the kerb, not the viaduct.
   if(road.sourcewayId===831047034)out.unshift([-231.073,5.986,-17.67]);
+  if(road.sourcewayId===672167680){
+    // The map groups the ascending slip with the edge lane of Jiabin
+    // Road. Separate the two lane centres after the actual merge point
+    // so a driver can pass below the climb alongside Kuixing Square.
+    for(const v of out){
+      const n=roadAt(v[0],v[2],-1,routes.peninsula,roadProbe);
+      if(!n||n.distance>5.57)continue;
+      const t=clamp((466-n.at)/27,0,1);
+      const w=1.03+4.54*t*t*(3-2*t);
+      if(w<=n.distance)continue;
+      const q=n.r.sample(n.at,w);
+      v[0]=q.x;v[2]=q.z;v[1]=terrainHeight(q.x,q.z)+.055;
+    }
+  }
   if(road.sourcewayId===345984418){
     // This north-bank slip climbs onto the Qiansimen deck. A flat average
     // bridge height would intersect the pedestrian switchback underneath.
@@ -116,7 +156,55 @@ function roadPoints(road) {
       p[1]=a+(b-a)*t*(1.3+t*(.4-.7*t));
     }
   }
+  // The paired main road and the Danzishi exit meet the same expansion
+  // joint. Over the merge, the secondary strip tucks below the primary
+  // paving instead of building a ramp on top of the outside lane.
+  if(road.sourcewayId===137433740||road.sourcewayId===137433738){
+    for(const v of out){
+      const x=v[0];
+      if(x>457)break;
+      if(road.sourcewayId===137433738)
+        v[1]=lerp(archDeck(x)+.048,v[1],rise(420,446,x));
+      else{
+        const r=routes.tenglong,a=r.sample(r.nearest(x,v[2]));
+        v[1]=lerp(a.y+.009,v[1],rise(441,457,x));
+      }
+    }
+  }
+  if(road.sourcewayId===59146744){
+    // The uphill lane is parallel to the descending carriageway.
+    // Allow for both kerbs, keeping the original end intersections.
+    const r=routes.central;
+    for(const p of out){
+      const s=r.nearest(p[0],p[2]),q=r.sample(s,-r.widthAt(s)*.5-2.316);
+      const t=clamp(Math.min((s-141.8)/7,(275-s)/8),0,1);
+      const k=t*t*(3-2*t);
+      p[0]+=(q.x-p[0])*k;p[2]+=(q.z-p[2])*k;p[1]+=(q.y+.013-p[1])*k;
+    }
+  }
+  // Short junction transitions from recorded way ends to the
+  // centre of a rebuilt avenue. Avoid a bare gap across the footway.
+  if(road.sourcewayId===589450457||road.sourcewayId===1413835645||road.sourcewayId===59146744){
+    const r=road.sourcewayId===59146744?routes.cangbai:routes.central;
+    const [x,y,z]=out[0],q=r.sample(r.nearest(x,z));
+    out.unshift([q.x,q.y+.012,q.z]);
+  }
+  const grade=decks[road.bridge?road.sourcewayId:road.id];
+  if(grade){
+    if(grade.length!==out.length)throw Error('Rebuild flyover '+road.sourcewayId);
+    for(let j=0;j<out.length;j++)out[j][1]=grade[j]/512;
+  }
   fitLane(road.sourcewayId,out);
+  if(road.sourcewayId===230585722||road.sourcewayId===464522015){
+    // Jinshamen Road goes under both the road and the metro. Matching
+    // the two carriageways over the saddle also removes a half-unit lip
+    // at the median. Keep the measured junctions outside the approach.
+    for(const p of out){
+      const u=-(p[0]+64.424)*.92774+(p[2]-291.253)*(-.37322);
+      const t=rise(3,u<0?38:40,Math.abs(u));
+      p[1]=lerp(13.928,p[1],t);
+    }
+  }
   // The opposite arms of the Fenglan crossroads are still separate
   // source roads. Match their entrance to the shared painted intersection.
   if([458576575,1104926492,458576587,663955161].includes(road.sourcewayId)){
@@ -135,10 +223,29 @@ function roadPoints(road) {
   if(road.sourcewayId===51329363){
     for(const p of out){
       if(p[2]< -465||p[2]> -455)continue;
-      const a=roadAt(p[0],p[2],-1,routes.longmen);
+      const a=roadAt(p[0],p[2],-1,routes.longmen,roadProbe);
       const q=routes.longmen.sample(a.at),t=clamp((p[2]+465)/8,0,1);
       p[0]+=(q.x-p[0])*t*t;p[2]+=(q.z-p[2])*t*t;
       p[1]+=(a.height+.011-p[1])*t*t;
+    }
+  }
+  approach(road.sourcewayId,out);
+  riverApproach(road.sourcewayId,out);
+  bankLanding(road.sourcewayId,out,routes.peninsula);
+  // The two old viaduct traces fold into a single paired avenue. Meet
+  // the actual running lanes, rather than continuing under its walkway.
+  if(road.sourcewayId===176330524||road.sourcewayId===672167677){
+    const r=routes.peninsula,inbound=road.sourcewayId===672167677;
+    for(const p of out){
+      if(p[0]>112.95)continue;
+      const s=r.nearest(p[0],p[2]);
+      const k=inbound?Math.max(0,(s-790.02)/5.48):Math.max(0,(s-789)/9.94);
+      if(k<1.01){
+        const v=inbound?1.281+1.32*k*k:-1.28+2.413*k*k;
+        const q=r.sample(s,v);
+        p[0]=q.x;p[2]=q.z;
+      }
+      p[1]=lerp(r.sample(s).y+.011,p[1],rise(104,113,p[0]));
     }
   }
   return out;
@@ -147,34 +254,66 @@ function roadPoints(road) {
 class Lane{
   constructor(road){
     Object.assign(this,road);
+    if([458576568,458576613,458576577].includes(this.sourcewayId))this.name='江溉大道匝道';
     if(this.name.includes('朝天门大桥下层'))this.lanes=1;
     this.key=roadBridge(road);this.sampler=null;this.activeTraffic=false;
   }
   get path(){return this.sampler??=pathSampler(roadPoints(this));}
 }
 export const transportRoutes=network.roads.map(road=>new Lane(road));
-export const trainRoutes=network.rails.map((rail,index)=>{
-  const all=[],visible=[];let length=0;
-  for(const segment of rail.segments){
-    const p=segment.points.map(([x,z])=>[x,railLevel(rail.bridgeId,x)+.04,z]);
-    const part=pathSampler(p);
-    if(!segment.tunnel)visible.push([length,length+part.length]);
-    length+=part.length;all.push(...(all.length?p.slice(1):p));
+// OSM 815777216 is the two-lane continuation between the mapped ends
+// of 1499990188 and 804790932, beneath the public roof of Guotai Plaza.
+// Keep the supplemental trace separate from the original street survey.
+transportRoutes.push(new Lane({id:'osm-815777216-0',sourcewayId:815777216,
+  name:'五四路 · 国泰广场下穿段',kind:'tertiary',lanes:2,oneway:true,layer:0,
+  bridge:false,estimated:false,points:[[-91.025,-108.318],[-72.32,-122.219]]}));
+// OSM way 1413835644 is the one-way service lane linking the upper
+// bend to the head of Kuaizi Street. Keep supplemental ways separate.
+transportRoutes.push(new Lane({id:'osm-1413835644-0',sourcewayId:1413835644,
+  name:'筷子街 · 支路',kind:'service',lanes:1,oneway:true,layer:0,
+  bridge:false,estimated:false,points:[[98.892,-126.127],[102.218,-124.157],
+    [106.855,-122.825],[112.674,-122.207],[118.615,-122.595]]}));
+transportRoutes.push(new Lane({id:'osm-458576565-1',sourcewayId:458576565,apron:true,
+  name:'五红路',kind:'trunk_link',lanes:2,oneway:true,layer:0,bridge:false,
+  estimated:true,points:[network.roads.find(r=>r.sourcewayId===919616010).points[0]]}));
+export const lowerDeck=[];
+export function prepareLower(){
+  if(lowerDeck.length===0)lowerDeck.push(...lowerLinks(transportRoutes).map(pathSampler));
+  return lowerDeck;
+}
+// Build a continuous lane through both portals before the source ways
+// are released. Navigation, timed runs and ordinary traffic share it.
+const riverLanes=[];
+export function riverPaths(){
+  if(!riverLanes.length)for(const [i,road] of arteries.entries()){
+    const pts=[];
+    const add=p=>{
+      const q=pts.at(-1);
+      if(!q||Math.hypot(q[0]-p[0],q[2]-p[2])>.018)pts.push(p);
+    };
+    const street=id=>transportRoutes.find(r=>r.sourcewayId===id).path.points.forEach(add);
+    road.before.forEach(street);
+    const rows=passage(i).rows;
+    if(road.sign<0)rows.reverse();
+    for(const p of rows)add(p.at(0));
+    road.after.forEach(street);
+    riverLanes.push(pathSampler(pts));
   }
-  return {...rail,path:pathSampler(all),visible,index};
-});
+  return riverLanes;
+}
+export const trainRoutes=network.rails.map((rail,index)=>crossingTrack(rail,index,pathSampler));
 const metro=lineNine(pathSampler);
 trainRoutes.push(...metro);
 const carsPerTrain=6,units=trainRoutes.length*carsPerTrain;
-export const transportStats={roadSegments:network.roads.length,tracks:trainRoutes.length,cars:0,trainCars:units};
+export const transportStats={roadSegments:transportRoutes.length,tracks:trainRoutes.length,cars:0,trainCars:units};
 
 // Paired directions now share the playable pavement. Do not reinstate
 // isolated parts of the old one-way beds at bends or on bridge tapers.
 // The two curved ramps 176330524 and 672167677 keep their own decks.
-const paired=new Set([551304474,176330526,672167683,1564776522,672167679,
+const paired=new Set([1537557906,831047015,672167681,551304474,176330526,672167683,1564776522,672167679,
   176330516,804790944,672167676,818780569,1531447153,533423640,804790939]);
 export function replacedByAvenue(road){
-  if(road.sourcewayId===533423647)return false;
+  if(road.apron||road.sourcewayId===533423647)return false;
   if(paired.has(road.sourcewayId))return true;
   if(linkWays.has(road.sourcewayId))return true;
   if(downtownWays.includes(road.sourcewayId)&&road.sourcewayId!==176968727)return true;
@@ -186,45 +325,55 @@ export function replacedByAvenue(road){
 export function streetSegment(road,a,b,onAvenue=/南滨路|北滨二路|嘉陵江滨江路|长江滨江路|朝千路/.test(road.name)){
   const x=(a[0]+b[0])*.5,z=(a[2]+b[2])*.5;
   if(road.sourcewayId===831047034)return true;
+  if(road.sourcewayId===754858721)return z> -231.4&&z< -135.8;
+  if(road.sourcewayId===176330532)return z> -211.61;
+  if(road.sourcewayId===407993740||road.sourcewayId===818780575)return false;
+  if(road.sourcewayId===407993742)return z> -227.73;
+  if(road.sourcewayId===176330524)return x>105.78;
+  if(road.sourcewayId===672167677)return x>98.16;
   if((road.sourcewayId===230585730||road.sourcewayId===1278748721)&&x> -172.1&&x< -88)return false;
   if((road.sourcewayId===458576575||road.sourcewayId===1104926492)&&x> -238)return false;
   if((road.sourcewayId===458576587||road.sourcewayId===663955161)&&z<1285.2)return false;
   if(road.sourcewayId===176968727&&z> -291)return false;
   if(onAvenue){
-    const at=roadAt(x,z,a[1]);
+    const at=roadAt(x,z,a[1],null,roadProbe);
     if(at&&at.distance<at.r.width*.5+1.36)return false;
   }
-  if(road.key&&!road.name.includes('下层')&&roadAt(x,z,a[1])?.distance<4.72)return false;
-  if(!road.key&&road.name!=='嘉陵江滨江路'&&x>-170&&x<145&&z>-177&&z< -17.5)return false;
+  if(road.key&&!road.name.includes('下层')&&roadAt(x,z,a[1],null,roadProbe)?.distance<4.72)return false;
   // Road 51329363 is already contained in the playable Longmen branch
   // north of this Y junction. Keep just the separate uphill approach.
   if(road.sourcewayId===51329363&&z> -456.52)return false;
   return true;
 }
-export function buildTransport({scene,put,box,mat,beam,panel,TICK,NOINK,district}) {
+export function buildTransport({civil,scene,put,box,mat,beam,panel,TICK,NOINK,district}) {
   const steel=mat('#55616d'),concrete=mat('#3f4651');
-  const stone=buildAvenues({put,box,beam,mat,panel,district});
+  const slabs=flyovers({civil,put});
+  const stone=buildAvenues({civil,slabs,put,box,beam,mat,panel,district});
   const sides=laneSides({put,mat,beam,district},stone);
   signals({put,box,beam,mat,panel,TICK});
   const roadBed=strips(),markings=strips(true),street=roadLamps();
   const lamp=mat('#fff4d8',{emissive:'#ffd692',emissiveIntensity:3.7});
   const edgeLight=mat('#b28052',{emissive:'#efab60',emissiveIntensity:.49});
   const cars=[];
-  const moveTraffic=commuters(cars),mainCount=cars.length;
+  const through=[810851427,1177468135,1177468136,919616006,919616007,919616010,1177468130,919616012];
+  prepareLower();riverPaths();
+  const approaches=arteries.flatMap(r=>r.before.concat(r.after));
+  const moveTraffic=commuters(cars,slipPath(transportRoutes,pathSampler)),mainCount=cars.length;
   function seed(road){
-    if(road.path.length<=18||road.sourcewayId===810049710)return;
+    if(road.sourcewayId===754858721||approaches.includes(road.sourcewayId)||outside[road.sourcewayId]||road.apron||road.path.length<=18||road.sourcewayId===810049710)return;
     const important=road.sourcewayId===831047034||road.key||road.detail||/嘉滨|滨江|南滨|北滨|朝千|沧白|长江滨江/.test(road.name);
     if(!important&&Number(road.sourcewayId)%5!==0)return;
-    if(important&&!road.name.includes('下层')){
+    if(!road.through&&through.includes(road.sourcewayId))return;
+    if(!road.artery&&!road.circular&&important&&!road.name.includes('下层')){
       const {p:[x,y,z]}=road.path.sample(road.path.length*.5);
-      const on=roadAt(x,z,y);
+      const on=roadAt(x,z,y,null,roadProbe);
       if(on&&on.distance<on.r.width*.5+1.86)return;
     }
     // A secondary OSM trace may run over part of a rebuilt surface even
     // though its midpoint is far away. Only one stream owns that asphalt.
-    const overlaps=road.path.points.some(([x,y,z],k,a)=>{
+    const overlaps=!road.artery&&!road.circular&&!road.through&&road.path.points.some(([x,y,z],k,a)=>{
       if(!k)return false;
-      const p=roadAt(x,z,y);
+      const p=roadAt(x,z,y,null,roadProbe);
       if(!p||p.distance>p.r.widthAt(p.at)*.5+road.lanes*.526||Math.abs(y-p.height)>.78)return false;
       const q=p.r.sample(p.at),dx=x-a[k-1][0],dz=z-a[k-1][2];
       return Math.abs(q.fx*dx+q.fz*dz)>.68*Math.hypot(dx,dz);
@@ -232,11 +381,11 @@ export function buildTransport({scene,put,box,mat,beam,panel,TICK,NOINK,district
     if(overlaps)return;
     road.activeTraffic=true;
     const count=road.sourcewayId===831047034?7:road.key?Math.max(1,Math.ceil(road.path.length/80)):road.detail?12:important?Math.min(7,Math.ceil(road.path.length/65)):2;
-    const begin=cars.length,cycle=road.path.length+9;
+    const begin=cars.length,cycle=road.path.length+(road.circular?0:9);
     for(let i=0;i<count;i++){
       const lane=i%road.lanes,direction=road.oneway?1:(lane<Math.ceil(road.lanes/2)?1:-1);
       const lateral=road.name.includes('朝天门大桥下层')?.6:(lane+.5-road.lanes/2)*1.225;
-      const speed=(road.key?48:road.kind==='residential'?20:32)/3.6*UNIT;
+      const speed=(road.circular?36:road.key?48:road.kind==='residential'?20:32)/3.6*UNIT;
       cars.push({road,lane,lateral,direction,at:cycle*(i+.35)/count-4.5,speed,
         velocity:speed,wait:0,prev:NaN,prevSpeed:NaN,ahead:undefined,stop:false,
         delayed:false,colour:null,taxi:false,bus:!road.key&&road.sourcewayId!==831047034&&cars.length%19===0&&
@@ -253,10 +402,12 @@ export function buildTransport({scene,put,box,mat,beam,panel,TICK,NOINK,district
     if(road.detail||road.path.length<.2)return;
     const width=(road.name.includes('朝天门大桥下层')?2:road.lanes)*3.5*UNIT;
     const p=road.path.points;
+    const ramp=[176330524,672167677,407993744,407993746,754858721].includes(road.sourcewayId);
+    if(ramp)approachRails({beam,mat,box,district,panel,civil},road);
     const spacing=road.kind==='residential'?15.2:11.25;
     const onAvenue=/南滨路|北滨二路|嘉陵江滨江路|长江滨江路|朝千路/.test(road.name);
-    if(!onAvenue)street.add(road,width,spacing);
-    sides.road(road,p,width+.18);
+    if(!onAvenue&&!road.apron&&!outside[road.sourcewayId])street.add(road,width,spacing);
+    if(!outside[road.sourcewayId])sides.road(road,p,width+.18);
     const {lengths}=road.path;
     for(let i=1;i<p.length;i++){
       const a=p[i-1],b=p[i];
@@ -266,6 +417,7 @@ export function buildTransport({scene,put,box,mat,beam,panel,TICK,NOINK,district
       const start=lengths[i-1],distance=lengths[i],x=(a[0]+b[0])/2,z=(a[2]+b[2])/2;
       const dx=b[0]-a[0],dz=b[2]-a[2],horizontal=Math.sqrt(dx*dx+dz*dz);
       addStreet(road,a,b,width+.18,horizontal);
+      slabs.street(road,i,width+.18);
       roadBed.add(a,b,width+.18,0,0,start/spacing,distance/spacing,horizontal);
       if(i%3===0&&road.kind!=='residential')for(let lane=1;lane<road.lanes;lane++)markings.add(a,b,.027,lane*1.225-width/2,.009,0,0,horizontal);
       if(road.sourcewayId===345984418||road.sourcewayId===533423647||road.sourcewayId===464099743){
@@ -273,6 +425,7 @@ export function buildTransport({scene,put,box,mat,beam,panel,TICK,NOINK,district
         box(width+.19,.29,Math.hypot(run,rise)+.016,concrete,x,(a[1]+b[1])*.5-.156,z,angle).rotateX(-Math.atan2(rise,run));
         const p=roadAt(x,z,-1,routes.crossing);
         for(const side of [-1,1]){
+          if(side>0&&road.sourcewayId!==345984418)continue;
           if(road.sourcewayId===345984418){
             if(p&&p.distance<(side<0?4.31:2.97))continue;
           }else if(road.sourcewayId===464099743?(i===1||i===5):p&&p.distance<(side<0?4.31:1.782))continue;
@@ -284,11 +437,10 @@ export function buildTransport({scene,put,box,mat,beam,panel,TICK,NOINK,district
           beam(edge(a,-.109),edge(b,-.109),.038,edgeLight);
         }
       }
-      if(road.bridge&&road.name==='嘉陵江滨江路'){
+      if(!ramp&&road.bridge&&road.name==='嘉陵江滨江路'){
         const length=Math.hypot(b[0]-a[0],b[2]-a[2]),dir=(b[0]-a[0])>=0?1:-1;
         const nx=dir*(a[2]-b[2])/length,nz=dir*(b[0]-a[0])/length;
         const rim=(point,h,off=width*.5+.08)=>[point[0]+nx*off,point[1]+h,point[2]+nz*off];
-        box(length+.05,.38,width+.18,concrete,x,(a[1]+b[1])*.5-.195,z,Math.atan2(a[2]-b[2],b[0]-a[0]));
         beam(rim(a,.134),rim(b,.134),.23,concrete,.13);
         beam(rim(a,.32),rim(b,.32),.052,steel);
         beam(rim(a,-.14,width*.5+.14),rim(b,-.14,width*.5+.14),.048,edgeLight);
@@ -298,102 +450,45 @@ export function buildTransport({scene,put,box,mat,beam,panel,TICK,NOINK,district
           box(.28,.058,.13,lamp,...rim(a,2.84,.59));
         }
       }
-      if(road.bridge&&road.sourcewayId!==831047035&&i%10===0&&!road.key){
-        const ground=Object.values(geo.lands).some(r=>inside(r,x,z))?terrainHeight(x,z):0;
-        const below=roadAt(x,z);
-        const y=road.sourcewayId===533423647?(a[1]+b[1])*.5-.254:a[1];
-        if(below&&below.distance<below.r.widthAt(below.at)*.5+.52&&
-           below.height>ground-.87&&below.height<y+.72){
-          // A survey way can be vertically stacked over another street.
-          // Move the bearing to the verges, spanning the lower roadway.
-          if(y-below.height>2.62&&below.bore<0){
-            const r=below.r,s=below.at,half=r.widthAt(s)*.5+1.18;
-            const ends=[];
-            for(const side of [1,-1]){
-              const b=r.sample(s,side*half),other=roadAt(b.x,b.z);
-              if(other&&other.distance<other.r.widthAt(other.at)*.5+.452)continue;
-              const top=y-.38,foot=Math.min(terrainHeight(b.x,b.z)-.12,below.height-.39);
-              const end=[b.x,top,b.z];
-              if(top>foot+.67){
-                box(.481,top-foot,.481,concrete,b.x,(top+foot)*.5,b.z,b.heading);
-                ends.push(end);
-              }
-            }
-            if(ends.length)beam(ends[0],ends[1]||[x,y-.38,z],.62,concrete);
-          }
-        }else if(y-ground>1)box(.55,y-ground,.55,concrete,x,(y+ground)/2,z);
-      }
     }
+  }
+  for(const [index,path] of lowerDeck.entries()){
+    const road={path,name:'朝天门大桥下层',oneway:true,key:'chaotianmen',lanes:1,through:index+1};
+    seed(road);
+    path.compact();
   }
   // Bake one street at a time. Keep the distance sampler only if it
   // drives a traffic stream. The collision grid stores no source points.
   for(const road of transportRoutes){
     if(replacedByAvenue(road))continue;
     lay(road);seed(road);
+    if(road.sourcewayId===497715801)weiguo(road,{beam,mat,box,district});
+    if(road.sourcewayId===458576613)uphillLink(road,{beam,mat,district,box});
+    if(road.sourcewayId===1177468135||road.sourcewayId===1177468136)qiantai(road,{beam,box,mat,district,panel,civil});
     if(road.activeTraffic)road.path.compact();
     else road.sampler=null;
   }
-  roadBed.flush(put);markings.flush(put);street.finish(scene);sides.finish();
-  gailanxi({box,beam,mat,panel,district},metro,routes.jianggai);
-  // Stream track centres into their final matrix array. There is no need
-  // to retain a second, object-per-sleeper copy of the whole railway.
-  let count=0;
-  for(const rail of trainRoutes)if(!rail.stop)for(const [start,end] of rail.visible)
-    for(let d=start;d<end;d+=.24)count++;
-  const sleeperMesh=new THREE.InstancedMesh(new THREE.BoxGeometry(.065,.055,.86),concrete,count);
-  const matrix=new THREE.Matrix4(),quat=new THREE.Quaternion(),pos=new THREE.Vector3(),scale=new THREE.Vector3(1,1,1),euler=new THREE.Euler();
-  const sleeper={p:[0,0,0]};
-  let ordinal=0;
-  for(const rail of trainRoutes){
-    for(const [start,end] of rail.visible){
-      // Use source centreline, with one pair of standard-gauge rails per track.
-      const sample=[];for(let d=start;d<end;d+=6)sample.push(rail.path.sample(d).p);sample.push(rail.path.sample(end).p);
-      for(let i=1;i<sample.length;i++){
-        const a=sample[i-1],b=sample[i],L=Math.hypot(b[0]-a[0],b[2]-a[2]),nx=-(b[2]-a[2])/L,nz=(b[0]-a[0])/L;
-        const deck=box(L+.015,.16,1.35,concrete,(a[0]+b[0])/2,(a[1]+b[1])/2-.14,(a[2]+b[2])/2,Math.atan2(a[2]-b[2],b[0]-a[0]));
-        deck.rotateZ(Math.atan2(b[1]-a[1],L));
-        for(const s of [-1,1])beam([a[0]+nx*s*.251,a[1],a[2]+nz*s*.251],[b[0]+nx*s*.251,b[1],b[2]+nz*s*.251],.025,steel);
-        beam([a[0],a[1]+1.73,a[2]],[b[0],b[1]+1.73,b[2]],.012,steel);
-      }
-      if(rail.stop)continue;
-      for(let d=start;d<end;d+=.24){
-        const {p,yaw}=rail.path.sample(d,sleeper);
-        pos.set(p[0],p[1]-.045,p[2]);
-        quat.setFromEuler(euler.set(0,yaw,0));
-        sleeperMesh.setMatrixAt(ordinal++,matrix.compose(pos,quat,scale));
-      }
-      for(let d=start+5;d<end-2;d+=12){const {p:[x,y,z],yaw}=rail.path.sample(d),nx=Math.sin(yaw),nz=Math.cos(yaw);
-        box(.045,1.79,.045,steel,x+nx*.76,y+.88,z+nz*.76);
-        beam([x+nx*.76,y+1.77,z+nz*.76],[x,y+1.77,z],.035,steel);
-      }
-      // A dark portal makes the tunnel transition legible instead of an exposed train reset.
-      for(const d of [start,end]){
-        const {p:[x,y,z],yaw}=rail.path.sample(d);
-        const group=new THREE.Group();group.position.set(x,y,z);group.rotation.y=yaw;scene.add(group);
-        const portal=mat('#181e29');
-        for(const side of [-1,1]){const m=new THREE.Mesh(new THREE.BoxGeometry(1.4,1.9,.22),concrete);m.position.set(0,.85,side*.70);group.add(m);}
-        const roof=new THREE.Mesh(new THREE.BoxGeometry(1.4,.22,1.62),concrete);roof.position.y=1.84;group.add(roof);
-      }
-    }
+  for(const [i,path] of riverPaths().entries()){
+    seed({name:'朝天门隧道 · '+arteries[i].to,artery:true,path,oneway:true,key:'passage',lanes:2});
+    path.compact();
   }
-  sleeperMesh.userData.noReflection=true;scene.add(sleeperMesh);
+  throughHill({put,civil,beam,box,mat,district,panel});
+  slabs.finish();roadBed.flush(put);markings.flush(put);street.finish(scene);sides.finish();
+  gailanxi({box,beam,mat,panel,district,put,civil},metro);
+  duishan({box,beam,mat,panel,district,put,civil});
+  railPortals({box,beam,mat,district});
+  trackBeds({scene,box,beam,mat},trainRoutes);
+  const matrix=new THREE.Matrix4(),quat=new THREE.Quaternion(),pos=new THREE.Vector3(),scale=new THREE.Vector3(1,1,1),euler=new THREE.Euler();
 
-  // One instanced draw per component keeps a populated city usable in the browser.
-  const rubber=mat('#0a1018');
-  const unitBox=new THREE.BoxGeometry(1,1,1);
-  function partGroup(parts){return mergeGeometries(parts.map(([x,y,z,w,h,d])=>unitBox.clone().scale(w,h,d).translate(x,y,z)),false);}
-  function component(parts,material,count){const mesh=new THREE.InstancedMesh(partGroup(parts),material,count);mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);mesh.frustumCulled=false;mesh.userData.noMerge=true;scene.add(mesh);return mesh;}
-  for(const park of parkingBays)cars.push({park,speed:0});
+  // Reuse the city fleet. The ring has no despawn gap, so a vehicle
+  // wrapping to the first station continues across the very same joint.
+  seed({name:'解放碑地下环道',key:'basement',lanes:1,oneway:true,circular:true,path:ringLane()});
+  for(const park of parkingBays.concat(theatreBays))cars.push({park,speed:0});
   transportStats.cars=cars.length;
   const body=fleet(scene,cars);
   function writeCar(i,m){register(cars[i],i,m,body);}
-  const trainBody=component([[0,.80,0,6.65,1.02,.98]],carriageSkin(trainRoutes),units);
-  const trainRoof=component([[0,1.335,0,6.59,.084,.987],[-1.6,1.395,0,1.03,.045,.65],[1.6,1.395,0,1.03,.045,.65]],steel,units);
-  const trainWheels=component([[-2.1,.20,0,.85,.25,.77],[2.1,.20,0,.85,.25,.77],
-    [0,.27,0,4.06,.17,.64],[-3.398,.78,0,.165,.856,.765]],rubber,units);
-  trainRoof.instanceMatrix=trainWheels.instanceMatrix=trainBody.instanceMatrix;
+  const railway=rollingStock(scene,trainRoutes);
   const scratch={p:[0,0,0]},unit=[1,1,1],bus=[2.25,1.48,1.2];
-  const zero=new THREE.Matrix4().makeScale(0,0,0);
   function pose(sample,lateral=0,reverse=false,sizes=unit){
     const yaw=sample.yaw+(reverse?Math.PI:0),nx=Math.sin(sample.yaw),nz=Math.cos(sample.yaw);
     pos.set(sample.p[0]+nx*lateral,sample.p[1],sample.p[2]+nz*lateral);
@@ -427,7 +522,7 @@ export function buildTransport({scene,put,box,mat,beam,panel,TICK,NOINK,district
         quat.setFromEuler(euler.set(0,yaw,0));
         writeCar(i,matrix.compose(pos.set(x,y,z),quat,scale.setScalar(1)));continue;
       }
-      const {road}=car,L=road.path.length,cycle=L+9;
+      const {road}=car,L=road.path.length,hold=road.circular?0:4.5,cycle=L+2*hold;
       let d=car.at,limit=car.speed;
       if(car.ahead!==undefined){
         const lead=cars[car.ahead];
@@ -441,36 +536,32 @@ export function buildTransport({scene,put,box,mat,beam,panel,TICK,NOINK,district
         const visible=inTrafficRange(sample.p[0],sample.p[2]);
         let cap=car.wait>0?0:limit;
         if(visible){
-          const {elements:e}=pose(sample,car.lateral,car.direction<0,car.bus?bus:unit);
+          let lateral=car.lateral;
+          if(road.through){
+            const [x,,z]=sample.p;
+            // The right-hand verge continues through the split.
+            // Use distance from Qiantai, not X: both hairpins double
+            // back and would otherwise change lane halfway around.
+            const q=road.through===2?d:L-d;
+            const fork=clamp((q-119)*.068,0,1);
+            const bridge=clamp((q-136)*.046,0,1);
+            const bore=clamp((-x-177)/19,0,1);
+            lateral=-.585+.307*fork-.198*bridge+.241*bore;
+            if(q<174)cap=Math.min(cap,3.037+.0159*Math.max(0,87-q,q-142));
+          }
+          const {elements:e}=pose(sample,lateral,car.direction<0,car.bus?bus:unit);
           const k=Math.sqrt(e[0]*e[0]+e[2]*e[2]);
-          cap=speedLimit(pos.x,pos.y,pos.z,e[0]/k,e[2]/k,car,limit);
+          cap=speedLimit(pos.x,pos.y,pos.z,e[0]/k,e[2]/k,car,cap);
         }
         car.velocity=Math.min(cap,(car.velocity??car.speed)+1.75*elapsedTraffic);
         car.stop=cap<car.speed-.73;
         if(visible)writeCar(i,matrix);
       }else car.velocity=limit;
-      car.at=(car.at+4.5+elapsedTraffic*car.velocity)%cycle-4.5;
+      car.at=(car.at+hold+elapsedTraffic*car.velocity)%cycle-hold;
       if(car.wait>0)car.wait-=elapsedTraffic;
     }
     body.flush();finishFrame();
-    for(let r=0;r<trainRoutes.length;r++){
-      const route=trainRoutes[r];
-      const speed=(route.bridgeId==='chaotianmen'?56:48)/3.6*UNIT,L=route.path.length;
-      const [entry,exit]=route.visible[0];
-      const initial=entry+(exit-entry)*(r%2?.58:.62);
-      const trainSeconds=seconds;
-      const headDistance=route.stop?throughStation(route,r,seconds):(trainSeconds*speed+initial+45)%(L+170)-45;
-      for(let j=0;j<6;j++){
-        const i=r*6+j,d=headDistance-j*6.902;
-        let transform=zero;
-        for(let k=0;k<route.visible.length;k++){
-          const section=route.visible[k];
-          if(d>=section[0]&&d<=section[1]){transform=pose(route.path.sample(d,scratch));break;}
-        }
-        trainBody.setMatrixAt(i,transform);
-      }
-    }
-    trainBody.instanceMatrix.needsUpdate=true;
+    railway.update(seconds);
   });
-  return {cars,carBody:body,trainBody,update:TICK.at(-1)};
+  return {cars,carBody:body,trainBody:railway.hull,update:TICK.at(-1)};
 }

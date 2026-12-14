@@ -52,7 +52,22 @@
   async function start(){
     if(!('DecompressionStream' in window))throw Error('需要支持离线解压的现代浏览器。');
     const script=URL.createObjectURL(blob(await window.cqZip('code'),'text/javascript'));
-    try{await import(script)}finally{URL.revokeObjectURL(script);delete window.cqBin;delete window.cqZip}
+    const node=document.createElement('script');
+    try{
+      try{
+        await new Promise((resolve,reject)=>{
+          node.onload=resolve;
+          node.onerror=()=>reject(Error('无法读取内置游戏程序'));
+          node.src=script;document.head.append(node);
+        });
+        if(typeof node.enterCity!=='function')throw Error('当前浏览器无法解析内置游戏程序');
+      }finally{
+        node.remove();node.onload=node.onerror=null;
+        URL.revokeObjectURL(script);
+      }
+      const enter=node.enterCity;delete node.enterCity;
+      await enter();
+    }finally{delete window.cqBin;delete window.cqZip}
   }
   requestAnimationFrame(()=>start().catch(failed));
 })();

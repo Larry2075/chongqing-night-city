@@ -1,8 +1,10 @@
+import {silhouette} from './actor-shadow.js';
+import {limbs,outerwear} from './outerwear.js';
 import {portrait,faceShader} from './portrait.js';
 import {packedNormals} from './surface-normals.js';
 import {uploadOnce} from './static-storage.js';
 import * as T from 'three';
-import {day} from './sun.js';
+import {day,sun as skyDirection,gold} from './sun.js';
 import {UNIT,levels} from '../data/site-survey.js';
 import {mountActor} from './scene.js';
 import {jiabinZ} from './bank.js';
@@ -11,13 +13,12 @@ import {foot} from './vehicle-state.js';
 // A traveller in a waterproof shell. All measurements below are in metres.
 // The packed mesh uses rigid anatomical segments and a single draw.
 const pi=Math.PI,tau=pi*2;
-const ochre='#2a3841',sun='#b54526',trim='#131e23',boots='#d3cec3',sole='#292f33',gum='#d4d1bd';
-const webbing='#162127',hardware='#858c87',reflector='#e1ddc9',jeans='#313e4e',seam='#222d34';
-const jacket='#973923',skin='#c5855e';
+const sun='#b54526',skin='#ba8060';
 const vertex=`
  attribute vec2 binding;
  uniform float cargo,guest,riding;
- uniform vec4 swatch[112];
+ uniform vec3 movement;
+ uniform vec4 swatch[136];
  uniform mat4 pose[12];
  varying vec4 fabric;
  varying vec3 N;
@@ -35,7 +36,28 @@ const vertex=`
      gl_Position=vec4(-2.,-2.,-2.,1.);return;
    }
    mat4 basis=pose[int(joint+.5)];
-   point=(modelMatrix*basis*vec4(local,1.)).xyz;
+   vec3 fitted=local;
+   if(kit==3.){
+     float side=joint==6.?-1.:1.;
+     float k=smoothstep(1.304,1.608,-local.y)*movement.x;
+     fitted.x-=side*.038*k;
+     fitted.y+=k*.19;
+     fitted.z*=1.-.112*k;
+   }else if(kit==1.&&local.z<-.101){
+     float f=1.-smoothstep(.144,.312,local.y);
+     fitted.xyz+=vec3(.015*movement.z,.014*movement.y,-.016*max(0.,-movement.y))*f;
+   }else if(kit==11.){
+     float k=1.-smoothstep(.291,.546,local.y);
+     fitted.z+=.013*k*movement.y;
+     fitted.x+=.024*k*movement.z;
+   }
+   if(kit==6.){
+     float upper=smoothstep(.538,.649,local.y);
+     mat4 skull=pose[1];
+     skull[3]-=skull*vec4(.0,.492,.02,0.);
+     basis=basis*(1.-upper)+skull*upper;
+   }
+   point=(modelMatrix*basis*vec4(fitted,1.)).xyz;
    vec3 corrected=normal;
    corrected.y/=max(.01,dot(basis[1].xyz,basis[1].xyz));
    N=normalize(mat3(modelMatrix)*mat3(basis)*corrected);
@@ -50,7 +72,9 @@ const vertex=`
    gl_Position=projectionMatrix*viewMatrix*vec4(point,1.);
  }`;
 const fragment=`
- uniform float day;
+ uniform float day,gold,cargo,guest;
+ uniform vec3 skyDirection;
+ uniform float blink,attention;
  ${faceShader}
  varying vec4 fabric;
  varying vec3 N;
@@ -60,43 +84,97 @@ const fragment=`
    vec3 n=normalize(N),v=normalize(cameraPosition-point);
    if(dot(n,v)<0.)n=-n;
    float edge=pow(clamp(1.-dot(n,v),0.,1.),3.2);
-   vec3 key=normalize(vec3(-.62,.91,.12));
+   vec3 key=normalize(mix(vec3(-.62,.91,.12),skyDirection,day));
    float fill=.42+.29*max(0.,n.y)+.41*max(0.,dot(n,key));
    float scatter=max(0.,dot(reflect(-v,n),key));
    vec3 c=fabric.rgb*fill;
-   c+=vec3(.38,.52,.77)*(.19+.43*fabric.a)*edge;
+   c+=vec3(.38,.52,.77)*(.065+.29*fabric.a)*edge;
    c+=vec3(1.,.62,.26)*pow(scatter,41.)*(.02+.23*fabric.a);
    c+=vec3(.97,.63,.29)*.054*max(.0,-n.x)*fabric.a;
    if(day>.5){
-     c=fabric.rgb*(.628+.19*n.y+.338*max(.0,dot(n,normalize(v+key))))+edge*vec3(.061,.066,.078);
+     c=fabric.rgb*(.521+.199*n.y+.394*max(.0,dot(n,key))+.117*max(.0,dot(n,v)))+edge*vec3(.031,.035,.049);
      c+=vec3(1.,.82,.619)*pow(scatter,47.)*.18*fabric.a;
    }
    vec3 st=local;
    float pixel=max(.0001,length(fwidth(st)));
    float resolution=1.-smoothstep(.001,.009,pixel);
    float fiber=sin(2030.*st.x-1691.*st.z+1781.*st.y)*sin(dot(st,vec3(621.,1009.,-871.)));
-   if(detail==8.||detail==9.){
-     bool arm=detail==8.&&local.y<-.042;
+   // Fine cloth disappears before it can alias in the chase camera.
+   float closeUp=1.-smoothstep(.002,.016,pixel);
+   if(detail==8.||detail==9.||detail==12.){
+     bool arm=detail==12.;
      float h=local.y*(detail==9.?.51:arm?.31:1.);
-     float ridge=sin(38.*st.x+16.*st.z)+sin(52.*h+17.*st.x+21.*st.z);
-     float ripples=sin(h*149.+29.*st.x+22.*st.z+2.*ridge);
+     float ridge=sin(29.*st.x+21.*st.z-33.*h)+sin(39.*h+23.*st.x+21.*st.z);
+     float diagonal=sin(h*47.-32.*st.x+.81*sin(56.*st.z));
+     float ripples=sin(h*126.+36.*st.x+18.*st.z+1.59*ridge+.92*diagonal);
      float crease=pow(.5+.5*ripples,5.);
-     float f=detail==9.?1.-smoothstep(.04,.251,abs(h+.392)):
+     float f=detail==9.?.31+.69*(1.-smoothstep(.04,.251,abs(h+.392))):
        arm?1.:1.-smoothstep(.14,.41,abs(h-.148));
      float rim=pow(1.-min(1.,abs(dot(n,v))),2.61);
      float ao=detail==8.?smoothstep(-.08,.141,h):1.;
-     c*=.922+.089*ao+.137*f*(.494-crease)+.091*resolution*fiber+.058*ridge*f;
-     c+=vec3(.079,.093,.129)*rim;
+     c*=.868+.134*ao+.348*f*(.281-crease)+.23*resolution*fiber+.064*ridge*f;
+     c+=vec3(.016,.026,.034)*rim;
+     if(detail==8.){
+       // The contact darkening under a seam must stay fixed to the
+       // jacket, including in partial shade and when the torso twists.
+       float occ=.39*smoothstep(.146,.224,abs(st.x))*(1.-smoothstep(.361,.485,h));
+       if(st.z<-.021){
+         float fold=length((st.xy-vec2(0.,.412))*vec2(5.31,7.26));
+         occ+=.56*(1.-smoothstep(.711,1.16,fold));
+         if(guest<.5&&cargo<.5){
+            vec2 p=abs(st.xy-vec2(-.049,.128))-vec2(.131,.081);
+            occ+=.56*(1.-smoothstep(.008,.074,length(max(p,0.))));
+         }else if(cargo>.5&&cargo<1.5){
+            occ+=.537*(1.-smoothstep(.27,.421,h));
+         }
+       }else{
+         float strap=abs(h-.294-.832*st.x);
+         if(guest<.5&&cargo<.5)occ+=.537*(1.-smoothstep(.013,.058,strap));
+         occ+=.26*bell(vec2(st.x,h-.456),vec2(.12,.074));
+         occ+=.27*bell(vec2(abs(st.x)-.116,h-.151),vec2(.026,.073));
+         float cord=abs(abs(st.x)-.086)-.0018;
+         occ+=.31*area(cord,pixel+.004)*smoothstep(.342,.418,h);
+       }
+       c*=max(.392,1.-occ);
+       float rimLine=abs(abs(st.y-.371)-.012);
+       float stitch=area(rimLine-.0007,pixel)*step(.48,fract(st.x*173.+st.z*54.));
+       c+=closeUp*stitch*vec3(.111,.114,.089);
+     }
+     if(detail==9.){
+       float seam=area(abs(st.z+.019)-.004,pixel)*smoothstep(.056,.084,abs(st.x));
+       c*=1.-.45*seam;
+       c*=.761+.243*smoothstep(-1.16,-.84,st.y);
+       c*=.601+.399*smoothstep(.015,.164,abs(st.y));
+       float vein=abs(abs(st.x)-.058);
+       float pleat=area(vein-.0011,pixel+.0008)*step(.34,fract(st.y*65.));
+       c+=closeUp*pleat*vec3(.031,.035,.033);
+     }
+     if(arm){
+       c*=.777+.225*smoothstep(-1.,-.626,st.y);
+       float elbow=sin(h*106.-45.*st.x+24.*st.z);
+       c*=1.+.126*elbow*(1.-smoothstep(.03,.13,abs(h+.26)));
+     }
      float seam=abs(abs(local.x)-.0094);
      if(st.z>.093&&h>.0&&detail==8.)c*=1.-.52*area(seam-.0015,pixel);
    }else if(detail==1.){
-     c*=.963+.12*resolution*fiber;
+     c*=.91+.176*resolution*fiber;
+     c*=.848+.151*(1.-smoothstep(-.241,-.161,st.z));
      if(local.z<-.221){
-       float band=min(abs(local.y-.111),abs(local.y-.227));
-       float stitch=area(band-.0014,pixel)*step(.42,fract(local.x*149.));
-       c+=stitch*resolution*vec3(.206,.149,.079);
-       float stamp=area(abs(local.x+.138)-.035,pixel)*area(abs(local.y-.166)-.012,pixel);
-       c*=1.-stamp*(.336+.4*step(0.,sin(419.*local.x)));
+       float band=min(abs(local.y-.096),abs(local.y-.225));
+       float stitch=area(band-.00096,pixel)*step(.32,fract(local.x*175.));
+       c+=stitch*resolution*vec3(.132,.098,.064);
+       float y=st.y-.132,x=st.x+.136;
+       float badge=area(abs(x)-.027,pixel)*area(abs(y)-.019,pixel)*step(st.z,-.278);
+       float mountain=area(abs(y+.002-abs(fract(37.*x)-.5)*.029)-.0023,pixel);
+       c*=1.-badge*(.22+.154*step(.67,fract(st.x*214.)));
+       c+=vec3(.565,.372,.176)*mountain*badge;
+       c*=1.-.462*exp(-112.*abs(st.y-.189));
+       float chain=area(abs(st.y-.201)-.004,pixel);
+       float teeth=.5+.5*sin(1497.*st.x);
+       c+=chain*vec3(.051,.045,.033)*(.382+teeth*resolution);
+       float pocket=bell(st.xy-vec2(.065,.144),vec2(.05,.061));
+       c*=1.-pocket*.411*smoothstep(-.277,-.237,st.z);
+       c*=.611+.389*smoothstep(.047,.146,st.y);
      }
    }else if(detail==7.){
      float d=abs(local.y+.073-.011*sin(local.z*25.));
@@ -105,21 +183,88 @@ const fragment=`
      float mark=side*area(abs(local.z-.039+.811*local.y)-.035,pixel);
      c*=1.-mark*vec3(.476,.436,.381);
      c*=1.-.631*(1.-smoothstep(-.113,-.048,local.y));
+     float chevron=abs(fract(38.*(st.z+.364*abs(st.x)))-.5);
+     float tread=area(chevron-.186,pixel*23.)*area(st.y+.097,pixel);
+     c*=1.-tread*.673;
+     c+=vec3(.023,.021,.016)*tread*closeUp;
    }
-   if(detail==4.)c=face(fabric.rgb,local,n,v,key);
+   if(detail==13.)c*=.84+.077*resolution*sin(local.y*1687.);
+   if(detail==11.){
+      float v=st.y-.445*abs(st.x);
+      float crease=sin(85.*v+2.16*sin(st.x*28.+st.y*12.)+.23*cos(152.*st.y));
+      c*=.914+.131*crease+.175*resolution*fiber;
+      c*=.681+.319*smoothstep(.311,.545,st.y);
+      float fold=area(abs(st.x-.014*sin(21.*st.y))-.0016,pixel);
+      c*=1.-.38*fold;
+      float twin=area(abs(abs(st.x-.014*sin(21.*st.y))-.0052)-.00086,pixel)*step(.35,fract(st.y*141.));
+      c+=vec3(.178,.093,.057)*twin*closeUp;
+      float y=st.y+.014*sin(st.x*25.)+.016*cos(st.x*9.);
+      c*=1.-.331*bell(vec2(st.x,y-.539),vec2(.116,.018));
+   }
+   if(detail==4.)c=face(fabric.rgb,local,n,v,key,vec4(blink,attention,1.,0.));
    else if(detail==5.)c=haircut(fabric.rgb,local,n,v,key)+edge*.044;
    else if(detail==6.||detail==3.){
-     float ao=detail==3.?1.-smoothstep(-1.238,-1.042,local.y):1.-.6*smoothstep(.529,.682,local.y);
-     c=fabric.rgb*(.66+.34*ao)*(.449+.137*n.y+.586*max(0.,dot(normalize(v+key),n)));
+     vec3 bounce=vec3(.423,.469,.556)*(.746+.321*n.y);
+     float direct=.239+day*(.028+1.024*max(0.,.81*dot(n,key)+.19));
+     if(detail==6.){
+       // Cast shadow of the jaw and the lip of the hood.
+       float throat=smoothstep(-.029,.062,st.z);
+       float occ=smoothstep(.494,.596,st.y)*(1.-.57*throat);
+       float tendon=bell(vec2(abs(st.x)-.052,st.y-.57),vec2(.016,.052));
+       c=fabric.rgb*vec3(.935,.822,.898)*(bounce+vec3(.843,.753,.664)*direct*(.33+.62*occ));
+       c*=.673+.218*occ+.086*tendon;
+     }else{
+       float cuff=smoothstep(1.,1.251,-st.y);
+       c=fabric.rgb*vec3(.987,.935,1.024)*(bounce+vec3(.843,.753,.664)*direct);
+       c*=.564+.436*cuff;
+     }
    }
+   c*=mix(vec3(1.),vec3(1.25,.968,.788),gold);
    gl_FragColor=vec4(c,1.);
  }`;
 
 // Many vertices share a swatch. Keep a single byte index next to the
 // packed bone/group ID. The palette also preserves very dark hair colours.
-const swatch=new Float32Array(112*4);
+const swatch=new Float32Array(136*4);
+const soles=[];
+// Keep just the outsole below the threads of the laces, in the same
+// signed 16-bit coordinates as the body. A convex hull alone misses
+// contacts along narrow projecting stair nosings and across landings.
+function soleProfile(xyz,bones,count){
+ for(let foot=0;foot<2;foot++){
+   const code=7*16+4+5*foot,points=[];
+   for(let i=0;i<count;i++)if(bones[i*2]===code&&xyz[3*i+1]<-.075*16384){
+     points.push(xyz[3*i],xyz[3*i+1],xyz[3*i+2]);
+   }
+   // Test the boundary and centre before accepting a local plane. The
+   // remaining points stay in the packet for stair treads and broken ground.
+   const first=new Set();
+   for(let i=0;i<32;i++){
+      const u=Math.cos(tau*i/32),v=Math.sin(tau*i/32);
+      let top=-Infinity,id;
+      for(let j=0;j<points.length;j+=3){
+        const q=u*points[j]+v*points[j+2];
+        if(q>top){top=q;id=j;}
+      }
+      first.add(id);
+   }
+   let centre=Infinity,heel=0;
+   for(let j=0;j<points.length;j+=3){
+     const r=points[j]**2+(points[j+2]-810)**2;
+     if(r<centre){centre=r;heel=j;}
+   }
+   first.add(heel);
+   const xyz16=new Int16Array(points.length);
+   let n=0;
+   const pack=i=>{xyz16[n++]=points[i];xyz16[n++]=points[i+1];xyz16[n++]=points[i+2];};
+   for(const i of first)pack(i);
+   const limit=n;
+   for(let i=0;i<points.length;i+=3)if(!first.has(i))pack(i);
+   soles[foot]={xyz16,limit};
+ }
+}
 function garment(){
- const max=8736;
+ const max=25500;
  const xyz=new Int16Array(max*3),cells=new Uint16Array(max*6);
  const bones=new Uint8Array(max*2),palette=new Map();
  let count=0,size=0,layer=0;
@@ -151,7 +296,7 @@ function garment(){
    const oval=t=>Math.sign(t)*Math.pow(Math.abs(t),power);
    grid(shade,segments,rows.length-1,(u,v,j)=>{
      const [y,w,d,offset=0]=rows[j],a=u*tau;
-     const tone=layer===8||layer===9;
+     const tone=layer===8||layer===9||layer===12;
      const q=1+.013*Math.sin(a*3+j*.51)+(tone?.019*Math.sin(6*a+3.47*j)+.01*Math.sin(8*a-1.46*j):0);
      return [x+w*oval(Math.cos(a))*q,y,z+offset+d*oval(Math.sin(a))*q];
    },sheen);
@@ -162,55 +307,9 @@ function garment(){
    right.cross(d).normalize();const up=new T.Vector3().crossVectors(d,right).normalize();
    grid(shade,6,1,(u,v)=>p.clone().addScaledVector(d,v).addScaledVector(right,r*Math.cos(u*tau)).addScaledVector(up,r*Math.sin(u*tau)).toArray(),sheen);
  }
- // Fitted technical jacket with a rib knit waist, contrasting yoke, zip
- // and a diagonal messenger strap. All values relative to the hip joint.
- const boneWhite='#dae1d7',stripe='#f18b46',under='#1c2427',reflect='#aebcc5';
- shape(seam,[[-.129,.127,.096],[-.109,.175,.123],[-.028,.177,.116],[.05,.125,.087]]);
- shape(under,[[-.092,.18,.146],[-.076,.186,.148],[-.025,.184,.14],[.006,.179,.128]],0,0,20);
- layer=8;
- shape(ochre,[[-.042,.184,.135],[-.016,.21,.151],[.025,.206,.137],[.053,.181,.121],
-   [.087,.189,.131],[.125,.169,.122],[.203,.181,.131],[.29,.207,.138],[.362,.222,.145],
-   [.42,.229,.132],[.464,.213,.119],[.51,.162,.098],[.527,.078,.071]],0,0,22,.19);
- shape(sun,[[.371,.222,.148],[.402,.232,.142],[.45,.235,.14],[.484,.213,.122],[.52,.14,.099],[.536,.087,.079]],0,0,24,.28);
- shape(boneWhite,[[.364,.228,.154],[.376,.232,.156]],0,0,24,.31);
- shape(under,[[.5,.104,.107],[.53,.108,.103],[.568,.101,.103],[.574,.086,.083]],0,0,19,.31);
- layer=6;
- shape(skin,[[.494,.072,.069],[.567,.064,.058],[.629,.061,.059],[.677,.051,.053]],0,.019,17,.14);
- layer=0;
- cord('#101719',[0,-.067,.139],[0,.054,.147],.008);
- cord('#101719',[0,.054,.147],[0,.411,.155],.009);
- cord('#101719',[0,.411,.155],[0,.535,.106],.007);
- cord(hardware,[0,.449,.148],[.011,.417,.16],.006);
- for(const s of [-1,1]){
-   cord(under,[s*.11,.055,.113],[s*.151,.151,.076],.006);
-   cord(trim,[s*.119,.069,.118],[s*.149,.143,.088],.002,.39);
-   cord(under,[s*.073,.405,-.14],[s*.181,.418,-.098],.003);
-   cord(under,[s*.162,.35,.097],[s*.179,.41,.099],.005);
- }
- // Cross-body webbing stays flush with the shoulder when the spine turns.
- layer=1;
- function ribbon(path,w,col){
-   grid(col,1,path.length-1,(u,v,j)=>{
-     const [x,y,z]=path[j];return [x+(u-.5)*w,y,z];
-   },.09);
- }
- const harness=[[-.167,.036,-.11],[-.119,.161,-.175],[-.016,.293,-.158],
-  [.074,.389,-.156],[.143,.469,-.125],[.147,.516,-.073],[.14,.534,.006],
-  [.125,.495,.1],[.079,.375,.151],[-.021,.27,.159],[-.117,.161,.122],[-.166,.077,.094],[-.192,.065,.014],[-.179,.059,-.081]];
- ribbon(harness,.059,webbing);
- ribbon(harness.map(([x,y,z])=>[x+.018,y,z*1.009]),.004,'#586664');
- cord(hardware,[.024,.344,-.163],[.081,.357,-.158],.005,.51);
- cord(hardware,[.004,.322,-.165],[.063,.334,-.161],.005,.62);
- // Soft canvas sling with a zip pull, clasp and stitched label.
- shape('#403c30',[[.033,.117,.023],[.047,.166,.042],[.087,.185,.061],[.206,.175,.067],
-  [.239,.146,.057],[.253,.114,.039]],-.053,-.166,24,.11,.56);
- shape('#747259',[[.087,.169,.018],[.103,.182,.032],[.212,.178,.042],[.248,.154,.03],
-  [.257,.11,.013]],-.058,-.202,21,.14,.34);
- shape('#c9ad74',[[.148,.044,.006],[.184,.044,.006]],-.138,-.245,9,.13,.29);
- cord('#182127',[-.215,.117,-.239],[.103,.119,-.238],.005);
- cord(hardware,[.017,.118,-.24],[.023,.083,-.246],.005,.56);
- cord(webbing,[.069,.216,-.245],[.055,.071,-.229],.014);
- cord(reflector,[.044,.191,-.251],[.075,.194,-.251],.007,.38);
+ const boneWhite='#dae1d7',under='#1c2427',reflect='#aebcc5';
+ const atelier={grid,shape,cord,layer:v=>layer=v};
+ outerwear(atelier,skin);
  // Rigid insulated parcel only appears on delivery jobs.
  layer=2;
  shape('#242d31',[[-.062,.134,.049],[-.041,.204,.109],[.353,.204,.109],[.377,.193,.101]],0,-.217,20,.106,.26);
@@ -239,43 +338,8 @@ function garment(){
  portrait(grid,v=>layer=v,skin);
  for(let i=0;i<2;i++){
    bone=i*5+2;layer=9;
-   shape(jeans,[[-1.08,.063,.064],[-.964,.078,.082],[-.865,.069,.085],[-.65,.087,.09],
-     [-.49,.091,.101],[-.173,.111,.11],[-.08,.097,.09],[0,.063,.04]],0,0,12,.12);
-   bone++;
-   shape(jeans,[[-1.04,.04,.05],[-.959,.054,.056],[-.851,.064,.066],[-.73,.061,.074],[-.691,.066,.075],
-     [-.49,.069,.081,-.013],[-.386,.077,.084,-.012],[-.162,.065,.078],[-.061,.079,.08],[.041,.071,.071]],0,0,12,.12);
    const s=i*2-1;
-   cord('#475464',[s*.07,-.35,-.012],[s*.058,-.827,-.018],.0031);
-   shape('#2b3342',[[-.251,.076,.081,-.008],[-.207,.077,.084,-.014]],0,0,12,.085);
-   shape(seam,[[-.86,.065,.071],[-.807,.064,.072]],0,0,12,.1);
-   bone++;
-   layer=7;
-   shape(boots,[[-.093,.06,.136,.047],[-.079,.066,.153,.047],[-.045,.064,.132,.044],
-     [-.019,.064,.111,.038],[.021,.068,.087,.014],[.066,.071,.082],[.081,.055,.064]],0,0,14,.23,.69);
-   shape(sole,[[-.109,.006,.012,.047],[-.109,.053,.132,.047],[-.101,.071,.151,.047],[-.084,.072,.151,.047]],0,0,14,.09,.6);
-   shape(gum,[[-.09,.075,.162,.047],[-.067,.074,.161,.047],[-.058,.066,.147,.047]],0,0,14,.21,.6);
-   shape('#5c6671',[[.036,.071,.085,.013],[.045,.071,.083,.009]],0,0,14,.23,.7);
-   shape('#8e7758',[[-.062,.053,.03,.026],[-.036,.044,.027,.02],[-.019,.031,.018]],s*.026,-.073,8,.23,.55);
-   for(let j=0;j<5;j++){
-     const h=-.022+j*.011,d=.158-j*.0121;
-     cord('#f6f3e8',[-.036,h,d],[.036,h+.004,d-.003],.0045);
-   }
-   layer=8;
-   bone++;
-   shape(jacket,[[-1.179,.013,.013],[-1.124,.058,.061],[-1.052,.071,.076],[-.937,.086,.082],[-.775,.074,.078],[-.424,.084,.093],
-       [-.132,.091,.096],[.062,.073,.076],[.162,.028,.038],[.181,.006,.006]],0,0,13,.43);
-   shape(sun,[[-.57,.081,.094],[-.497,.086,.095]],0,0,12,.47);
-   shape(boneWhite,[[-.582,.087,.095],[-.568,.088,.099]],0,0,12,.32);
-   shape(under,[[-.921,.087,.087],[-.875,.085,.084]],0,0,12,.16);
-   // A woven patch close to the upper arm.
-   if(s<0){
-     shape('#31363a',[[-.381,.016,.049],[-.134,.016,.053]],-.084,.015,10,.17,.4);
-     for(let j=0;j<3;j++)cord(j===1?stripe:boneWhite,[-.102,-.317+j*.054,.046],[-.101,-.289+j*.054,-.007],.004);
-   }
-   bone++;
-   shape(ochre,[[-1.05,.06,.062],[-.919,.058,.061],[-.778,.069,.077],[-.69,.064,.072],
-      [-.509,.077,.078],[-.31,.079,.082],[-.22,.072,.076],[-.062,.082,.084],[.092,.065,.058],[.164,.012,.013]],0,0,13,.5);
-   shape(trim,[[-1.04,.062,.065],[-.93,.063,.065]],0,0,12,.34);
+   limbs(atelier,s,()=>bone++);
    layer=3;
    // Curled fingers share the forearm joint. The little finger turns
    // first and the thumb opposes the index on the inside of the palm.
@@ -305,6 +369,7 @@ function garment(){
  if(count>max||size>cells.length)throw Error('Actor mesh capacity exceeded');
  g.setIndex(new T.BufferAttribute(cells.slice(0,size),1));
  g.setAttribute('position',new T.BufferAttribute(xyz.slice(0,count*3),3));
+ soleProfile(xyz,bones,count);
  g.setAttribute('binding',new T.BufferAttribute(bones.slice(0,count*2),2));
  packedNormals(g);
  uploadOnce(g);
@@ -337,36 +402,37 @@ function runPose(t,out){
 
 
 let bodyGeometry;
-export function createWalker(district,guest=false){
+export function createWalker(surface,guest=false){
+ const {district}=surface,{treads}=district;
  const pose=Array.from({length:12},()=>new T.Matrix4());
- const cargo={value:0},blink={value:0},riding={value:0};
+ const movement={value:new T.Vector3()};
+ const cargo={value:0},blink={value:0},attention={value:0},riding={value:0};
  function gaze(seconds){
-    riding.value=0;
+    riding.value=0;movement.value.set(0,0,0);
     const cycle=(seconds+(guest?.715:0))%8.14;
     const gap=Math.min(Math.abs(cycle-1.93),Math.abs(cycle-6.341));
+    attention.value=.619*Math.sin(seconds*.81)+.566*Math.tanh(Math.sin(seconds*2.167)*4);
     blink.value=1.-T.MathUtils.smoothstep(gap,.018,.095);
  }
  const mesh=new T.Mesh(bodyGeometry??=garment(),new T.ShaderMaterial({
-   vertexShader:vertex,fragmentShader:fragment,uniforms:{day,blink,riding,swatch:{value:swatch},pose:{value:pose},guest:{value:Number(guest)},cargo},side:T.DoubleSide
+   vertexShader:vertex,fragmentShader:fragment,uniforms:{day,skyDirection,gold,blink,attention,movement,riding,swatch:{value:swatch},pose:{value:pose},guest:{value:Number(guest)},cargo},side:T.DoubleSide
  }));
  mesh.visible=false;mesh.scale.setScalar(UNIT);mountActor(mesh);
  const chase=new T.PerspectiveCamera(56,16/9,.052,3600);
  const clamp=T.MathUtils.clamp;
  const axis=new T.Vector3(),stretch=new T.Vector3(),anchor=new T.Vector3();
  const swivel=new T.Euler(0,0,0,'YXZ'),swivelArm=new T.Matrix4();
- const run=new Float32Array(3);
- let prev=-1,speed=0,angle=0,cycle=.25,arm=1.23,raised=0;
+ const run=new Float32Array(3),stance=new Float32Array(10);
+ const takeoff={},targetFoot={};
+ let pelvis=0,planted=false;
+ let prev=-1,speed=0,angle=0,cornering=0,impulse=0,cycle=.25,arm=1.23,raised=0,lens=0;
  function link(index,x,y,z,dy,dz){
    pose[index].makeRotationX(Math.atan2(-dz,-dy))
      .scale(stretch.set(1,Math.hypot(dy,dz),1)).setPosition(x,y,z);
  }
  function onPath(x,z,ground){
-   let delta=.22,level=ground;
-   for(const h of district.floors(x,z)){
-     const d=Math.abs(h-ground);
-     if(d<delta){delta=d;level=h;}
-   }
-   return (level-ground)/UNIT;
+   const value=treads.at(x,z)??surface.level(x,z,ground,true,.169);
+   return value==null?0:(value-ground)/UNIT;
  }
  function hide(){riding.value=0;mesh.visible=false;mesh.rotation.set(0,0,0,'YXZ');if(!guest)foot.y=-10;prev=-1;}
  function follow(view,ground,now,reset,actor,delivery){
@@ -378,84 +444,208 @@ export function createWalker(district,guest=false){
    const yaw=view.rotation.y;
    reset=reset||prev<0||distance>1.5;
    if(reset){
-     angle=yaw+Math.PI;speed=0;cycle=.25;arm=1.23;raised=0;
+     angle=yaw+Math.PI;speed=cornering=impulse=0;cycle=.25;arm=1.23;raised=0;lens=actor?.zoom||0;
    }else{
+     const before=speed;
      speed=T.MathUtils.damp(speed,clamp(distance/Math.max(.006,dt),0,6.3),17,dt);
+     // Lean a little ahead of a change of speed and into a bend.
+     impulse=T.MathUtils.damp(impulse,clamp((speed-before)/Math.max(.1,dt*11),-1,1),8,dt);
+     let curve=0;
      if(distance>.002){
        const turn=Math.atan2(dx,dz)-angle;
-       angle+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-dt*13));
+       const delta=Math.atan2(Math.sin(turn),Math.cos(turn));
+       angle+=delta*(1-Math.exp(-dt*13));
+       curve=clamp(delta*2.3,-1,1);
      }
+     cornering=T.MathUtils.damp(cornering,curve,8.2,dt);
    }
    prev=now;
-   const jog=T.MathUtils.smoothstep(speed,2.36,5.61),moving=T.MathUtils.smoothstep(speed,.02,1.4);
-   const stride=1.633+1.907*jog;
+   const stairs=!actor?.h&&treads.near(x,ground,z);
+   const flight=actor?.stairs>.001?actor.stairs:0;
+   const jog=T.MathUtils.smoothstep(speed,2.36-flight*.944,5.61-flight*2.916);
+   const moving=T.MathUtils.smoothstep(speed,.02,1.4-flight*.446);
+   const stride=(1.633+1.907*jog)*(1-flight)+(.973+.338*jog)*flight;
    if(!reset)cycle=(cycle+distance/stride)%1;
    const phase=cycle*tau;
    const airborne=clamp((actor?.h||0)*8.3,0,1);
    const idle=1.-moving;
-   const relax=Math.sin(now*1.47);
-   const walkHip=.94+.018*Math.cos(phase*2)*moving;
-   const hip=walkHip+(.912-.048*Math.cos(2*(phase-.73))-walkHip)*jog+
-     .004*Math.sin(now*2.44)-.06*airborne;
-   const tilt=.03+.024*speed+.063*jog+.067*airborne;
-   pose[0].makeRotationFromEuler(swivel.set(tilt,-.139*Math.cos(phase)*moving+.077*idle*relax,.039*Math.sin(phase)*moving+.027*idle))
-     .setPosition(.012*idle+.021*Math.sin(phase)*moving,hip,0);
-   const look=Math.atan2(Math.sin(yaw+Math.PI-angle),Math.cos(yaw+Math.PI-angle));
-   pose[1].makeRotationFromEuler(swivel.set(-tilt*.69-clamp(view.rotation.x,-.65,.65)*.38,
-      clamp(look,-.68,.68)+.106*Math.cos(phase)*moving+.106*Math.sin(now*1.73)*idle,-.014*idle))
-     .setPosition(0,.492,.02).premultiply(pose[0]);
+   movement.value.set(.26+.139*moving+.455*jog,Math.sin(phase*2-.36)*moving,Math.cos(phase-.36)*moving);
+   const relax=Math.sin(now*1.47),weight=Math.sin(.783*now+.82);
+   const breath=.79*Math.sin(now*2.21)+.21*Math.sin(now*4.42-.633);
    const ca=Math.cos(angle),sa=Math.sin(angle);
+   const walkHip=.989-(.042+.021*Math.cos(phase*2))*moving;
+   let hip=walkHip+(.926-.041*Math.cos(2*(phase-.73))-walkHip)*jog+
+     .0034*Math.sin(now*2.44)-.065*airborne;
+   // Fit the long axis of each shoe to the SAME deck, paving or terrain
+   // used by walk(). Enforce heel and toe clearance through toe-off. Stairs
+   // are stepped up with the sole instead of treated as a near-vertical ramp.
+   const bodyY=flight>.013?clamp((actor.eyeBase-ground)/UNIT,-.144,.144):0;
+   hip+=bodyY-.03*flight*moving;
+   const sameSpot=!airborne&&!moving&&distance===0&&ground===mesh.position.y;
+   const hold=planted&&sameSpot&&!reset;
+   planted=sameSpot;
+   let grade=0;
    for(let i=0;i<2;i++){
-     const j=2+5*i,side=2*i-1;
-     const f=(cycle+i*.5)%1;
-     // Match the stationary half of each step to the distance travelled.
-     // During the swing, raise the toe and solve the knee against the tread.
+     const side=2*i-1,k=i*5,f=(cycle+i*.5)%1;
      const swing=Math.max(0,f*2-1);
      const sweep=f<.5?.25-f:T.MathUtils.smoothstep(swing,0,1)*.5-.25;
      if(jog>0)runPose(f,run);
-     const normal=side*.067*(1-moving)+sweep*1.633*moving;
-     const step=(normal+jog*(run[0]-normal))*(1.-airborne)+side*.252*airborne;
-     const lift=Math.sin(swing*Math.PI)*.149*moving;
-     const climb=(lift+jog*(run[1]-.111-lift))*(1.-airborne)+.176*airborne*(1.+.56*side);
-     const swingAngle=lift*(1.24-swing*2.18);
-     const footAngle=(swingAngle+jog*(run[2]-swingAngle))*(1.-airborne)+.121*airborne;
-     const lateral=side*(.091+.044*idle);
-     const floor=airborne>0?0:onPath(x+UNIT*(ca*lateral+sa*step),z+UNIT*(ca*step-sa*lateral),ground);
-     const ankle=.111+climb+clamp(floor,-.22,.225);
+     const normal=side*.071*idle+sweep*1.633*moving;
+     let step=(normal+jog*(run[0]-normal))*(1.-airborne)+side*.252*airborne;
+     const lift=Math.sin(swing*Math.PI)*(.101+.044*(1-swing))*moving;
+     let climb=(lift+jog*(run[1]-.11-lift))*(1.-airborne)+.176*airborne*(1.+.56*side);
+     const swingAngle=lift*(1.53-swing*2.71);
+     let pitch=(swingAngle+jog*(run[2]-swingAngle))*(1.-airborne)+.193*airborne;
+     let lateral=side*(.081+.043*idle);
+     const toeOut=side*(.105*idle+.038);
+     let stepping;
+     if(flight>0&&moving&&!airborne){
+       // During each planted half-cycle travel cancels stance exactly.
+       // During swing, locate BOTH fixed endpoints first, then interpolate
+       // in world space so a projecting nose cannot snatch the moving foot.
+       const old=(.25-f)*stride,land=old+stride,travel=T.MathUtils.smoothstep(swing,.16,.84);
+       const stepAt=(s,result)=>{
+         const v=UNIT*(s+.051),u=UNIT*lateral;
+         const X=x+ca*u+sa*v,Z=z+ca*v-sa*u;
+         return treads.at(X,Z,result)??surface.level(X,Z,ground,true,.347)??ground;
+       };
+       const start=stepAt(old,takeoff),end=stepAt(land,targetFoot);
+       if(swing>0){
+         const rise=end-start;
+         const mix=rise>0?T.MathUtils.smoothstep(swing,0,.874):T.MathUtils.smoothstep(swing,.126,1);
+         stepping=(start+mix*rise-ground)/UNIT;
+       }
+       const u=(takeoff.x+(targetFoot.x-takeoff.x)*travel)/UNIT;
+       const v=(takeoff.z+(targetFoot.z-takeoff.z)*travel)/UNIT;
+       const desired=(old+stride*travel+sa*u+ca*v)*moving+side*.071*idle;
+       lateral+=(ca*u-sa*v)*flight*moving;
+       step+=(desired-step)*flight;
+       climb+=(Math.sin(Math.PI*swing)*(.181+.033*jog)*moving-climb)*flight;
+       pitch+=(-Math.tanh((end-start)*15)*Math.sin(swing*pi)*.223*moving-pitch)*flight;
+     }
+     let ankle=.11+climb,bank=0;
+     if(hold){
+       ankle=stance[k+1];pitch=stance[k+2];bank=stance[k+4];
+     }else if(!airborne){
+       const X=x+UNIT*(ca*lateral+sa*step),Z=z+UNIT*(ca*step-sa*lateral);
+       const hx=UNIT*Math.sin(angle+toeOut),hz=UNIT*Math.cos(angle+toeOut);
+       const heel=onPath(X-.08*hx,Z-.08*hz,ground);
+       const toe=onPath(X+.172*hx,Z+.172*hz,ground);
+       const left=onPath(X-.054*hz,Z+.054*hx,ground);
+       const right=onPath(X+.054*hz,Z-.054*hx,ground);
+       const centre=(left+right)*.5;
+       const q=(toe-heel)/.252;
+       grade+=clamp(q,-.48,.48)*.5;
+       const flat=(1.-T.MathUtils.smoothstep(climb,.036,.195))*(stairs?.251:1);
+       pitch-=Math.atan(q)*flat*(1.-T.MathUtils.smoothstep(Math.abs(q),.47,.88));
+       bank=Math.atan((right-left)/.108)*flat*(1.-T.MathUtils.smoothstep(Math.abs(right-left),.037,.079));
+       // Measure the full sole after bank, pitch and toe-out. A projected
+       // ankle and two probes miss the heel when it rotates over a kerb.
+       const M=pose[4+5*i].makeRotationFromEuler(swivel.set(pitch,toeOut,bank)).elements;
+       const {xyz16:shoe,limit}=soles[i];
+       const cs=Math.cos(toeOut),sn=Math.sin(toeOut),roll=(right-left)/.108;
+       const gx=roll*cs+q*sn,gz=q*cs-roll*sn;
+       let contact=-Infinity;
+       // An affine surface needs a few samples, not a spatial query at
+       // every vertex. If the checks disagree by even 0.2 mm fall back to
+       // the individual heights. Treads always use the detailed path.
+       let plane=!stairs&&Math.abs(centre+.172*q-toe)<.0002;
+       for(let j=0;j<shoe.length;j+=3){
+         const x=shoe[j]/16384,y=shoe[j+1]/16384,z=shoe[j+2]/16384;
+         const u=M[0]*x+M[4]*y+M[8]*z,v=M[2]*x+M[6]*y+M[10]*z;
+         let level=centre+gx*u+gz*v;
+         if(!plane||j<limit){
+            const actual=onPath(X+UNIT*(ca*u+sa*v),Z+UNIT*(ca*v-sa*u),ground);
+            if(Math.abs(actual-level)>.0002)plane=false;
+            level=actual;
+         }
+         contact=Math.max(contact,level-(M[1]*x+M[5]*y+M[9]*z));
+       }
+       const liftBase=stepping==null?centre:centre+(stepping-centre)*flight;
+       ankle=Math.max(contact+.001,.11+climb+liftBase);
+     }
+     if(!airborne){
+       const reach=ankle+Math.sqrt(Math.max(.135,.89**2-step*step));
+       const weight=1.-T.MathUtils.smoothstep(climb,.021,.208);
+       hip-=Math.max(0,hip-reach-.011*moving)*weight;
+     }
+     stance[k]=step;stance[k+1]=ankle;stance[k+2]=pitch;stance[k+3]=lateral;stance[k+4]=bank;
+   }
+   if(flight>0&&!reset&&!airborne){
+      // Ease out short discontinuities as the weight changes legs.
+      const wish=ground+UNIT*hip;
+      const next=T.MathUtils.damp(pelvis,Math.max(wish,ground+UNIT*(.711+bodyY)),18,dt);
+      hip+=flight*(next-wish)/UNIT;
+   }
+   pelvis=ground+UNIT*hip;
+   const tilt=.023+.021*speed+.064*jog+.071*airborne+.14*grade*moving+.082*impulse+.012*idle*breath;
+   const sway=-.027*Math.sin(phase)*moving+idle*(.008+.028*weight);
+   const bank=.063*Math.sin(phase+.42)*moving+.041*idle*weight-(.047+.114*jog)*cornering;
+   pose[0].makeRotationFromEuler(swivel.set(tilt,-.122*Math.cos(phase)*moving+idle*(.023*relax+.047*weight),bank))
+     .setPosition(sway,hip,.002);
+   const look=Math.atan2(Math.sin(yaw+Math.PI-angle),Math.cos(yaw+Math.PI-angle));
+   pose[1].makeRotationFromEuler(swivel.set(-tilt*.71-clamp(view.rotation.x,-.65,.65)*.31,
+      clamp(Math.sin(look)*1.1+.237*cornering,-.76,.76)+.091*Math.cos(phase)*moving+.085*Math.sin(now*1.29)*idle,-bank*.641))
+     .setPosition(0,.492,.02).premultiply(pose[0]);
+   for(let i=0;i<2;i++){
+     const j=2+5*i,side=2*i-1,k=i*5,f=(cycle+i*.5)%1;
+     const step=stance[k],ankle=stance[k+1],footAngle=stance[k+2],lateral=stance[k+3];
      const dy=ankle-hip,d=Math.hypot(dy,step);
-     const bow=Math.sqrt(Math.max(.001,.445**2-d*d*.25));
-     const ky=hip+dy*.5+step*bow/d,kz=step*.5-dy*bow/d;
-     link(j,lateral,hip,0,ky-hip,kz);
-     link(j+1,lateral,ky,kz,ankle-ky,step-kz);
-     pose[j+2].makeRotationFromEuler(swivel.set(footAngle,side*(.082*idle+.038),0))
+     // Pelvis and ankle have different lateral positions. The knee
+     // lies on the intersection circle of the two leg segments.
+     const root=sway+.096*side,bx=lateral-root;
+     const bow=Math.sqrt(Math.max(.001,.445**2-(d*d+bx*bx)*.25));
+     const kx=(root+lateral)*.5,ky=hip+dy*.5+step*bow/d,kz=step*.5-dy*bow/d;
+     aimBone(j,root,hip,0,kx,ky,kz);
+     aimBone(j+1,kx,ky,kz,lateral,ankle,step);
+     pose[j+2].makeRotationFromEuler(swivel.set(footAngle,side*(.105*idle+.038),stance[k+4]))
        .setPosition(lateral,ankle,step);
-     const sx=side*.221,sy=hip+.426+.013*side*relax*idle,sz=.017+tilt*.38;
+     anchor.set(side*.199,.424+.008*side*weight*idle+.004*breath,.009).applyMatrix4(pose[0]);
+     const sx=anchor.x,sy=anchor.y,sz=anchor.z;
      const armPhase=-Math.cos((f+.126)*tau);
      const lead=armPhase*.843-.154;
      const bend=1.413+armPhase*.665;
-     const u=clamp(-step*.49-.055-.018*relax*idle,-.218,.204);
+     const u=clamp(-step*(.58-.414*idle)-.044+idle*(.018*side-.012*relax-.006*breath),-.226,.204);
      const drive=jog*(1.-airborne*.814);
      const upper=u+(.311*Math.sin(lead)-u)*drive;
-     const elbow=clamp(.104-step*.213+.048*airborne,.048,.249);
+     const elbow=clamp(.111-step*.213+.048*airborne+(.014*relax-.016*side)*idle,.048,.249);
      const lower=elbow+(.271*Math.sin(bend)-elbow)*drive;
      const fore=-Math.sqrt(.271**2-elbow**2)*(1.-drive)-.271*Math.cos(bend)*drive;
      const drop=-Math.sqrt(Math.max(.016,.311**2-upper**2));
-     const flare=.049+.072*jog+.32*airborne;
+     const flare=.143+.149*jog+.42*airborne+.033*side*weight*idle;
      link(j+3,sx,sy,sz,drop,upper);
      pose[j+3].premultiply(swivelArm.makeRotationZ(side*flare)).setPosition(sx,sy,sz);
      link(j+4,sx-side*drop*Math.sin(flare),sy+drop*Math.cos(flare),sz+upper,fore,lower);
-     pose[j+4].multiply(swivelArm.makeRotationY(side*.38));
+     pose[j+4].multiply(swivelArm.makeRotationY(side*(.306+.133*idle*relax)));
    }
    mesh.position.set(x,ground,z);mesh.rotation.set(0,angle,0,'YXZ');
    if(guest){mesh.visible=true;return;}
-   const fov=clamp(view.fov,53,84);
+   lens=T.MathUtils.damp(lens,actor?.zoom||0,12,dt);
+   const close=T.MathUtils.smoothstep(-lens,.25,.96);
+   const fov=clamp(view.fov,53,84)-close*12;
    if(chase.aspect!==view.aspect||chase.fov!==fov){
      chase.aspect=view.aspect;chase.fov=fov;chase.updateProjectionMatrix();
    }
+   ground+=UNIT*bodyY;
+   const enclosed=!!surface.info(x,z,ground)?.tunnel;
    const pitch=clamp(view.rotation.x*.69-.238,-.97,.37);
-   const offset=.171*Math.min(1,view.aspect);
-   anchor.set(x+offset*Math.cos(yaw),ground+.494,z-offset*Math.sin(yaw));
-   const target=1.19+.25*jog+.24*Math.max(0,1.28-view.aspect);
+   let offset=(.171-.161*close)*Math.min(1,view.aspect);
+   if(enclosed){
+     // In a single-lane tube a driver can step out right next to the
+     // wall. Place the camera over the free shoulder on that same level.
+     const c=Math.cos(yaw),s=Math.sin(yaw);
+     let best=-1,choice=offset;
+     for(const v of [offset,-offset,0]){
+       let d=0;
+       while(d<1.29&&!surface.camera(x+v*c+s*d,ground+.544+d*.225,z-v*s+c*d))d+=.21;
+       if(d>best){choice=v;best=d;}
+       if(d>=1.29)break;
+     }
+     offset=choice;
+   }
+   anchor.set(x+offset*Math.cos(yaw),ground+.472+close*.074,z-offset*Math.sin(yaw));
+   const target=1.19+lens+.25*jog+.24*Math.max(0,1.28-view.aspect)*(1.-close);
+   const minimum=Math.min(.59,target*.71);
    let reach=target;
    raised=T.MathUtils.damp(raised,0,8,dt);
    // Lift the arm over a handrail before switching into first person.
@@ -468,16 +658,17 @@ export function createWalker(district,guest=false){
      for(let d=.18;d<=reach+.085;d+=.135){
        const cx=anchor.x-axis.x*d,cy=anchor.y-axis.y*d,cz=anchor.z-axis.z*d;
        const atQuay=cx>-162&&cx<37&&Math.abs(cy-levels.jiabin-.4)<.21;
-       if((atQuay&&Math.abs(cz-jiabinZ(cx)-5.05)<.205)||district.blocked(cx,cy,cz,.092,true)){
+       if((atQuay&&Math.abs(cz-jiabinZ(cx)-5.05)<.205)||(enclosed?surface.camera(cx,cy,cz):district.blocked(cx,cy,cz,.092,true))){
          reach=d-.16;break;
        }
      }
-     if(reach>.66||pitch<-.687)break;
+     if(reach>minimum||pitch<-.687)break;
    }
    arm=Math.min(reach,T.MathUtils.damp(arm,reach,6,dt));
-   mesh.visible=arm>.66;
+   mesh.visible=arm>minimum;
    if(!mesh.visible){foot.y=-10;return view;}
-   foot.set(x,ground,z,1);
+   silhouette(pose,sa,ca,actor?.h||0);
+   foot.set(x,mesh.position.y-(actor?.h||0),z,2);
    chase.position.copy(anchor).addScaledVector(axis,-arm);
    return chase;
  }
@@ -550,8 +741,8 @@ export function createWalker(district,guest=false){
       link(j+1,s*.12,h-.42,.044,-.412,s*.061-.044);
       pose[j+2].makeRotationY(s*.097).setPosition(s*.12,.109,s*.061);
       if(parcel){
-        reach(j+3,s*.229,h+.446,0,s*.254,h+.175,.135);
-        reach(j+4,s*.254,h+.175,.135,s*.176,h+.222,.352);
+        aimBone(j+3,s*.229,h+.446,0,s*.254,h+.175,.135);
+        aimBone(j+4,s*.254,h+.175,.135,s*.176,h+.222,.352);
         continue;
       }
       link(j+3,s*.231,h+.446,0,i?-.129:-.31,i?.232:-.016);
@@ -559,7 +750,7 @@ export function createWalker(district,guest=false){
    }
  }
  const elbow=new T.Quaternion(),down=new T.Vector3(0,-1,0);
- function reach(i,x,y,z,tx,ty,tz){
+ function aimBone(i,x,y,z,tx,ty,tz){
    axis.set(tx-x,ty-y,tz-z);
    const d=axis.length();
    pose[i].makeRotationFromQuaternion(elbow.setFromUnitVectors(down,axis.normalize()))
@@ -585,8 +776,8 @@ export function createWalker(district,guest=false){
      const x=s*.225-.39*bank,y=h+.434,z=.076;
      const tx=s*.168*c+.039*sn,ty=.768-s*.168*sn+.039*c,tz=.464;
      const ez=.25,ex=(x+tx)*.5+s*.064,ey=(y+ty)*.5-.137;
-     reach(j+3,x,y,z,ex,ey,ez);
-     reach(j+4,ex,ey,ez,tx,ty,tz);
+     aimBone(j+3,x,y,z,ex,ey,ez);
+     aimBone(j+4,ex,ey,ez,tx,ty,tz);
    }
  }
  // The two-wheel stance uses the same joints. Solve each reach in 3-D
@@ -600,8 +791,8 @@ export function createWalker(district,guest=false){
    const t=.5*(d+(a*a-b*b)/d);
    pole.addScaledVector(axisTo,-axisTo.dot(pole)).normalize();
    mid.copy(start).addScaledVector(axisTo,t).addScaledVector(pole,Math.sqrt(Math.max(.00031,a*a-t*t)));
-   reach(j,start.x,start.y,start.z,mid.x,mid.y,mid.z);
-   reach(j+1,mid.x,mid.y,mid.z,end.x,end.y,end.z);
+   aimBone(j,start.x,start.y,start.z,mid.x,mid.y,mid.z);
+   aimBone(j+1,mid.x,mid.y,mid.z,end.x,end.y,end.z);
  }
  // For a hand-held dish solve the two arms to the palm centres,
  // then retract the cuffs to the wrist. Fingers wrap below the bowl
@@ -631,7 +822,7 @@ export function createWalker(district,guest=false){
    foot.set(pos.x,pos.y,pos.z,1);
  }
  function saddle(frame,fork,cap,m,time,inside,parcel){
-   mesh.visible=true;prev=-1;cargo.value=+!!parcel;riding.value=inside?2:1;
+   movement.value.set(0,0,0);mesh.visible=true;prev=-1;cargo.value=+!!parcel;riding.value=inside?2:1;
    mesh.position.setFromMatrixPosition(frame.matrixWorld);
    mesh.quaternion.setFromRotationMatrix(swivelArm.extractRotation(frame.matrixWorld));
    const speed=Math.abs(m.speed),t=clamp(speed/30,0,1);

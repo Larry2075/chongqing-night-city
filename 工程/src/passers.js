@@ -1,3 +1,8 @@
+import {theatrePaths} from '../data/theatre-paths.js';
+import {creekPaths} from '../data/creek-paths.js';
+import {parkPaths} from '../data/park-paths.js';
+import {parkPeople} from './park-people.js';
+import {sightseers} from './sightseers.js';
 import {kitchenRound,stalls} from './stalls.js';
 import {along,marketFloor,balconyFloor,cityFloor} from './market-route.js';
 import {lobbyCircuits} from './juxian.js';
@@ -5,18 +10,22 @@ import {gardenPoint} from './beibin.js';
 import {terrace} from './hongya-port.js';
 import * as T from 'three';
 import {figures} from './pedestrians.js';
-import {vertex,fragment} from './people-shader.js';
+import {vertex,fragment,stride} from './people-shader.js';
 import {kuixingLevel,kuixingLane} from './linjiang.js';
 import {skyBridges} from './kuixing-route.js';
 import {riverside} from './trails.js';
 import {cableStops} from './platforms.js';
-import {levels,coreHeight,UNIT} from '../data/site-survey.js';
+import {levels,UNIT} from '../data/site-survey.js';
 import {jiabinAxis,jiabinZ} from './bank.js';
-import {qiansimenX,riverwalks} from './river-route.js';
+import {walkway,northEdges} from './ramp-layout.js';
+import {qianIndex,riverwalks} from './river-route.js';
 import {plazaArms,square,centralGrade} from './central-grade.js';
 import {dusk} from './atmosphere.js';
+import {streetPaint} from './asphalt.js';
+import {day,sun,gold} from './sun.js';
+import {windTime} from './plantings.js';
 import {routes,joining} from './scenic-roads.js';
-import {verge,kerb} from './sidewalks.js';
+import {verge,kerb,corner} from './sidewalks.js';
 import {foot,carPosition} from './vehicle-state.js';
 
 // People walk along the mapped promenades, not the lanes for motor traffic.
@@ -57,17 +66,18 @@ function pavementLoops(district){
     for(let d=start;d<=end;d+=1.62){
        const span=verge(r,d,side),offset=r.link?.327:r.loop?.581:span*.555;
        const a=r.sample(d,side*(r.widthAt(d)*.5+offset));
-       if(joining(r,d,4.98)||span<.53||district.blocked(a.x,a.y+.376,a.z,.19)){store();continue;}
-       track.push([a.x,a.y+kerb(r,d)+.002,a.z]);
+       if(r.loop&&corner(d,side,.63)||joining(r,d,4.98)||span<.53||district.blocked(a.x,a.y+.376,a.z,.19)){store();continue;}
+       track.push([a.x,a.y+kerb(r,d,side)+.002,a.z]);
     }
     store();
  }
  return loops;
 }
 function circuits(district){
+ const {walks,stops}=sightseers();
  const bank=(a,b,d)=>[[a,jiabinZ(a)],...jiabinAxis.filter(([x])=>a<x&&x<b),[b,jiabinZ(b)]]
    .map(([x,z])=>[x,levels.jiabin+.004,z+d]);
- const bridge=d=>[39,261].map(z=>[qiansimenX(z)+d,coreHeight(27.25)+.004,z]);
+ const bridge=d=>[39,...northEdges].map(s=>walkway(s,d));
  const squareWalks=plazaArms.map((points,i)=>{
    const track=points.map(([x,z])=>[x,centralGrade(x,z)+.028,z]);
    const {x,z,level}=square,[ax,,az]=track[0],k=5.64/Math.hypot(x-ax,z-az);
@@ -79,6 +89,10 @@ function circuits(district){
  });
  return [
    ...squareWalks,...pavementLoops(district),
+   ...walks.map(({a,b,gap,r,inside},i)=>({...promenade([a,b],r,gap,413+11*i),indoor:inside})),
+   ...stops.map(({p,yaw,inside},i)=>({
+      x0:p[0],z0:p[2],x1:p[0],z1:p[2],y:p[1],yaw,visitor:true,seed:792+i*31,count:1,indoor:inside,half:0
+   })),
    promenade(riverside.map(p=>[p.x,p.y,p.z]),.182,19.93,89),
    ...cableStops.flatMap(({i,board,back,front})=>[1,-1].map((side,j)=>{
      const w=side>0?3.227:-3.33;
@@ -88,10 +102,21 @@ function circuits(district){
    promenade(bank(-144,33,4.014),.291,7.44,47),
    promenade(bank(-31,21,-3.91),.303,4.69,83),
    promenade(bank(-73,-32,-3.83),.233,7.44,168),
-   promenade(bridge(3.336),.192,24.81,13),
-   promenade(bridge(-3.336),.192,22.63,20),
+   promenade(bridge(1),.192,24.81,13),
+   promenade(bridge(-1),.192,22.63,20),
    promenade(riverwalks.yuzhong.slice(12,19),.232,9.65,69),
-   promenade(riverwalks.qiansimenLanding.slice(27,42),.209,8.37,108),
+   promenade(riverwalks.qiansimenLanding.slice(qianIndex[27],qianIndex[42]),.209,8.37,108),
+   ...parkPaths.filter(v=>[923516026,1211293844,1416968891,1416968893].includes(v.way)||
+     v.kind===2&&v.way===1211293842).map(({p,kind,way},i)=>({
+       ...promenade(way===1211293842?p.slice(1,-3):p.slice(1),.189,kind?15.7:20.4,611+i*11),shore:true
+     })),
+   promenade([[104.23,17.64,281.289],[115.87,17.64,281.194],[119.48,17.64,281.772],
+     [123.25,17.64,288.32],[128.231,17.64,297.185],[129.175,17.64,306.892]],.231,10.82,764),
+   promenade([[43.82,17.64,286.992],[54.67,17.64,284.036],[75.19,17.64,284.234],[81.,17.64,283.587]],.244,11.893,771),
+   {...promenade(theatrePaths[0].p.slice(2,-2),.173,26.5,738),shore:true},
+   ...creekPaths.map(({p},i)=>({
+     ...promenade(i?p.slice(1,-1):p.slice(2),.179,i?24.7:21.8,751+11*i),shore:true
+   })),
    promenade(riverwalks.jiangbei.slice(1,13),.291,22.56,9),
    promenade(riverwalks.nanan.slice(3,14),.326,26.41,2),
    ...skyBridges.map((a,i)=>promenade([[a[0][0],kuixingLevel,-51],...a,[a[0][0],kuixingLevel,-36.28]],.181,8.2,118+i)),
@@ -123,7 +148,7 @@ function place(c,dist,p){
  }
  const i=7*lo,at=a[i],x=a[i+1],y=a[i+2],z=a[i+3],u=a[i+4],v=a[i+5],slope=a[i+6];
  const ahead=s-at+dir*Math.sin(arc)*c.radius,side=dir*Math.cos(arc)*c.radius;
- p.x=x+u*ahead-v*side;p.y=y+(s-at)*slope;p.z=z+v*ahead+u*side;
+ p.x=x+u*ahead-v*side;p.y=y+ahead*slope;p.grade=slope*dir*Math.cos(arc);p.z=z+v*ahead+u*side;
  p.yaw=Math.atan2(u,v)+(back?Math.PI:0)+arc;
 }
 // The population is spread across two banks and a peninsula. Size
@@ -144,8 +169,8 @@ function capacity(paths,reach){
  return max;
 }
 export function buildPassers(scene,district){
- const paths=circuits(district),p={};
- const material=new T.ShaderMaterial({uniforms:{dusk},vertexShader:vertex,fragmentShader:fragment,side:T.DoubleSide});
+ const probe={},activity=parkPeople(scene),paths=circuits(district).concat(activity.loops),p={};
+ const material=new T.ShaderMaterial({uniforms:{dusk,day,lightDir:sun,gold,windTime,textureRG:streetPaint.aggregateMap},vertexShader:vertex,fragmentShader:fragment,side:T.DoubleSide});
  const {g,near}=figures(),max=capacity(paths,88),front=capacity(paths,28);
  const stream=(n=max)=>new T.InstancedBufferAttribute(new Float32Array(n*4),4).setUsage(T.DynamicDrawUsage);
  const waypoint=stream(),gait=stream(),nearPos=stream(front),nearGait=stream(front);
@@ -160,14 +185,36 @@ export function buildPassers(scene,district){
  // transform buffer and is clipped by the real pavement on another level.
  const pad=new T.InstancedBufferGeometry();
  pad.setAttribute('position',new T.Float32BufferAttribute([-1,0,-1,1,0,-1,1,0,1,-1,0,1],3));
- pad.setIndex([0,1,2,0,2,3]);pad.setAttribute('waypoint',waypoint);
+ pad.setIndex([0,1,2,0,2,3]);pad.setAttribute('waypoint',waypoint);pad.setAttribute('gait',gait);
  const stain=new T.ShaderMaterial({
    transparent:true,depthWrite:false,side:T.DoubleSide,
-   vertexShader:`attribute vec4 waypoint;varying vec2 uv0;
-    void main(){uv0=position.xz;
-      vec3 x=waypoint.xyz+vec3(position.x*.179,.011,position.z*.168);
-      gl_Position=projectionMatrix*viewMatrix*vec4(x,1.);}`,
-   fragmentShader:`varying vec2 uv0;void main(){gl_FragColor=vec4(.006,.006,.009,.54*max(0.,1.-dot(uv0,uv0)));}`
+   vertexShader:`
+    ${stride}
+    attribute vec4 waypoint,gait;
+    varying vec2 local;
+    flat varying vec4 contacts;
+    void main(){
+      float a=waypoint.w,c=cos(a),s=sin(a);
+      float grade=(gait.z-floor(gait.z+.5))*8.;
+      vec3 L=footstep(gait.x,-1.,gait.w>=16.),R=footstep(gait.x,1.,gait.w>=16.);
+      contacts=vec4(L.xy,R.xy);
+      local=position.xz*vec2(.534,.671);
+      vec2 p=mat2(c,-s,s,c)*local*gait.y;
+      vec3 x=waypoint.xyz+vec3(p.x,.0038+grade*local.y*gait.y,p.y);
+      gl_Position=projectionMatrix*viewMatrix*vec4(x,1.);
+    }`,
+   fragmentShader:`
+    varying vec2 local;
+    flat varying vec4 contacts;
+    float shoe(float side,vec2 stridePos){
+      vec2 p=(local-vec2(.111*side,stridePos.x+.05))/vec2(.126,.219);
+      return exp2(-2.25*dot(p,p))*(1.-smoothstep(.0,.113,stridePos.y));
+    }
+    void main(){
+      vec2 p=local*vec2(2.,1.68);
+      float s=.317*max(0.,1.-dot(p,p))+.697*(shoe(-1.,contacts.xy)+shoe(1.,contacts.zw));
+      gl_FragColor=vec4(.008,.006,.009,min(.884,s));
+    }`
  });
  const shade=new T.Mesh(pad,stain);shade.frustumCulled=false;shade.userData.noReflection=true;scene.add(shade);
  function commit(stream,n){
@@ -179,7 +226,7 @@ export function buildPassers(scene,district){
    const ax=foot.x-x,az=foot.z-z,arm2=ax*ax+az*az;
    const tracking=foot.y>0&&arm2>.1;
    let close=0,far=0;
-   const radius=Math.min(25,Math.max(17,camera.projectionMatrix.elements[5]*10.53));
+   const radius=Math.min(23,Math.max(10,camera.projectionMatrix.elements[5]*7.23));
    camera.updateMatrixWorld();
    frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
    for(const path of paths){
@@ -192,10 +239,16 @@ export function buildPassers(scene,district){
        // Desynchronised strides and slowdowns, bounded to keep each
        // walker in their original stretch of pavement.
        const distance=a+seconds*speed+.333*Math.sin(.329*seconds+k)+.21*Math.sin(.212*seconds+seed);
-       if(path.vendor){
+       if(path.runner||path.rally){
+         if(path.rally&&dusk.value<.5)continue;
+         activity.move(p,i,seconds,path.runner);
+       }else if(path.visitor){
+          p.grade=0;p.x=path.x0;p.y=path.y;p.z=path.z0;
+          p.yaw=path.yaw+.059*Math.sin(k+.531*seconds);
+       }else if(path.vendor){
           const a=path.links,wiggle=Math.sin(.79*seconds+seed*11.8);
           const d=.117+.09*wiggle;
-          p.x=a[1]+a[4]*d;p.z=a[3]+a[5]*d;p.y=a[2];
+          p.grade=0;p.x=a[1]+a[4]*d;p.z=a[3]+a[5]*d;p.y=a[2];
           p.yaw=Math.atan2(-a[5],a[4])+wiggle*.34;
        }else place(path,distance%(2*half),p);
        // People on the wide plaza move to the outside of their line when
@@ -210,6 +263,17 @@ export function buildPassers(scene,district){
            p.x+=ox*gap;p.z+=oz*gap;
          }
        }
+       if(path.shore){
+         // Conform shoe contact and the heading of its shadow to the
+         // rendered triangle. The sparse survey heights guide the route.
+         p.y=district.soil.height(p.x,p.z,probe);
+         if(!(p.y>.29))continue;
+         p.grade=probe.dx*Math.sin(p.yaw)+probe.dz*Math.cos(p.yaw);
+       }
+       if(path.plaza){
+          const dist=(p.x-square.x)**2+(p.z-square.z)**2;
+          p.y=dist<13.187**2?square.level+.076:centralGrade(p.x,p.z)+.029;
+       }
        const d=(x-p.x)**2+(y-p.y-.38)**2+(z-p.z)**2;
        if(d>86*86||d<.163)continue;
        // Keep the over-shoulder view clear when a pedestrian with an
@@ -223,21 +287,26 @@ export function buildPassers(scene,district){
        if(!frustum.intersectsSphere(sphere))continue;
        if(Math.abs(p.y-carPosition.y)<.62&&Math.hypot(p.x-carPosition.x,p.z-carPosition.z)<.44)continue;
        if(foot.y>0&&Math.abs(p.y-foot.y)<.12&&Math.hypot(p.x-foot.x,p.z-foot.z)<.27)continue;
-       const scale=UNIT*(.92+.021*(k%9));
+       const scale=path.rally?UNIT:UNIT*(.92+.021*(k%9));
+       if(path.rally)activity.mask[i]=true;
        const fine=d<radius*radius;
        const count=fine?close++:far++;
        (fine?nearPos:waypoint).setXYZW(count,p.x,p.y+.003,p.z,p.yaw);
-       (fine?nearGait:gait).setXYZW(count,path.vendor?seconds*4+seed:distance/(1.27*scale)*Math.PI*2,
-         scale,k%7,Math.floor(k/8)%7+(path.vendor?16:path.indoor?8:0));
+       (fine?nearGait:gait).setXYZW(count,path.rally?p.phase:path.runner?p.phase/(1.27*scale)*Math.PI*2:path.visitor?(seconds*(.718+.051*(k%8))+k)%6.2831853:
+         path.vendor?seconds*4+seed:distance/(1.27*scale)*Math.PI*2,
+         scale,k%7+Math.max(-2,Math.min(2,p.grade))*.125,path.rally?40+5*i:Math.floor(k/8)%7+(path.vendor?16:path.visitor?(path.indoor?32:24):path.indoor?8:0));
      }
    }
+   activity.show(seconds,x,y,z);
    const count=close+far;
    near.instanceCount=close;detail.visible=!!close;
    g.instanceCount=far;mesh.visible=!!far;
    pad.instanceCount=count;shade.visible=!!count;
-   // Only one draw for contact shadows. They need position only.
-   if(close)waypoint.array.set(nearPos.array.subarray(0,close*4),far*4);
-   commit(waypoint,count);commit(gait,far);
+   if(close){
+     waypoint.array.set(nearPos.array.subarray(0,close*4),far*4);
+     gait.array.set(nearGait.array.subarray(0,close*4),far*4);
+   }
+   commit(waypoint,count);commit(gait,count);
    commit(nearPos,close);commit(nearGait,close);
  }
  return {mesh,detail,update};

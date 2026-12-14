@@ -1,6 +1,6 @@
 // All tiles share one snapped lattice. The river and the outer mountain belt
 // meet the same mesh. Only one tile needs decoding at a time.
-export function* decodeTerrain(bytes){
+export function* decodeTerrain(bytes,retain,seek){
   let k=0;
   function unsigned(){
     let n=0,s=0,b;
@@ -13,14 +13,15 @@ export function* decodeTerrain(bytes){
   function read(){
     const n=unsigned();return (n>>>1)^-(n&1);
   }
-  const count=read(),end=Array.from({length:7},unsigned);
+  const count=seek?1:read(),end=seek?seek.slice(1).concat(bytes.length):Array.from({length:7},unsigned);
   if(!Number.isInteger(count)||count<1||count>1024)throw Error('Relief tile count');
   let offset=k;
-  const cursor=end.map((size,j)=>{
+  const cursor=seek?seek.slice():end.map((size,j)=>{
     const start=offset;end[j]=offset+=size;return start;
   });
-  if(offset!==bytes.length)throw Error('Relief stream size');
+  if(!seek&&offset!==bytes.length)throw Error('Relief stream size');
   for(let t=0;t<count;t++){
+    const first=retain&&cursor.slice();
     k=cursor[0];
     const center=[read(),read(),read()],scale=1/read(),n=read(),m=read();
     if(n<1||n>65535||m<3||m%3||m/3>end[5]-cursor[5])throw Error('Relief tile dimensions');
@@ -54,7 +55,9 @@ export function* decodeTerrain(bytes){
     }
     cursor[6]=k;
     if(next!==n)throw Error('Relief vertex count mismatch');
-    yield {positions,indices,cover,center,scale};
+    const tile={positions,indices,cover,center,scale};
+    if(retain&&scale<.01)retain(tile,bytes,first,cursor);
+    yield tile;
   }
   if(cursor.some((value,j)=>value!==end[j]))throw Error('Trailing relief packet data');
 }

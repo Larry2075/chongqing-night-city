@@ -78,15 +78,16 @@ export function fleet(scene,cars){
  const distant=table(false,false,false,count),coaches=table(true,false,false,64);
  const contact=floorShadow(scene,165);
  const groups=[taxi,sedan,bus,distant,coaches,contact];
- const paints=['#dcdeda','#adb5c1','#b5311d','#34414b','#214467','#869797','#eaebe8','#6a7581','#e2dbc5','#afb5be','#303137','#29494b'].map(c=>new T.Color(c));
- const yellow=new T.Color('#ffbd00'),red=new T.Color('#cc3518'),aqua=new T.Color('#439ccb');
+ const paints=['#dcdeda','#adb5c1','#b5311d','#34414b','#214467','#849795','#eaebe8','#6a7581','#e2dbc5','#afb5be','#303137','#29494b',
+    '#d7dadc','#5b727a','#854938','#3a3e41','#b4abb2','#28403d','#454857','#ccdad9','#974541','#aabac2'].map(c=>new T.Color(c));
+ const yellow=new T.Color('#edaa04'),red=new T.Color('#cc3518'),aqua=new T.Color('#439ccb');
  for(const [i,c] of cars.entries()){
-   c.taxi=!c.bus&&(i%5===2||i%13===5);c.colour=c.bus?(i%3?aqua:red):c.taxi?yellow:paints[i%paints.length];
+   c.taxi=!c.bus&&(i%5===2||i%13===5);c.colour=c.bus?(i%3?aqua:red):c.taxi?yellow:paints[(i*7+(i>>2)*3)%paints.length];
  }
  function begin(){for(const t of groups)t.count=0;}
  function add(i,matrix,d2){
    const car=cars[i];
-   let t=car.bus?(d2<3364?bus:coaches):d2<1241?(car.taxi?taxi:sedan):distant;
+   let t=car.bus?(d2<10404?bus:coaches):d2<4225?(car.taxi?taxi:sedan):distant;
    if(t.count>=t.instanceMatrix.count)t=distant;
    if(t.count>=t.instanceMatrix.count)return;
    const color=car.colour,b=car.stop;

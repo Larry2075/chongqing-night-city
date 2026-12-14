@@ -6,6 +6,8 @@ Overture Maps Foundation 及贡献方 https://docs.overturemaps.org/attribution/
 Qian Shi et al. East Asia building footprints https://zenodo.org/records/8174931 CC BY 4.0，区域裁剪、简化与坐标转换。
 Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA. Contains modified Copernicus Sentinel data (2026).
 European Commission, Joint Research Centre (JRC) © European Union 2023. GHS-BUILT-H R2023A, Pesaresi, Martino & Politis, Panagiotis, doi:10.2905/85005901-3A49-48DD-9D19-6261354F56FE. Reprojected for estimated building heights.
+楼高复核采用 Wanben Wu 的 CNBH-10 m (2020) 图幅，© Wanben Wu，CC BY 4.0。已裁剪采样并筛选为游戏估高。https://doi.org/10.5281/zenodo.7923866 · https://creativecommons.org/licenses/by/4.0/
+另参考 S. Papini et al. 的 Building Volume Panel of 106 Chinese Cities 2018–2023，v4，CC0。https://doi.org/10.7910/DVN/3LTFEW
 Three.js · fflate · Simcraft 许可如下。
 
 Sky radiance derived from Kloofendal 48d Partly Cloudy (Pure Sky) by Greg Zaal and Jarod Guest, Poly Haven, CC0 1.0.

@@ -1,6 +1,5 @@
 import {terrainHeight} from './geography.js';
 import {streetTrees} from './plantings.js';
-import {rise} from './bank.js';
 
 // A one-way approach. The portal and short cover are modelled between
 // the two surveyed ends. Keep the west side clear for the merge.
@@ -54,7 +53,7 @@ export function underpass(r,{beam,box,mat,panel,district},surface,boreMaterial){
    const w=r.widthAt((t+s)*.5)*.5;
    block(s,t,-.168,0,2*w+.123,.326,roof);
    for(const side of [-1,1]){
-     if(s<(side>0?15:2)||s>81&&side===-1)continue;
+     if(s<(side>0?15:2)||s>=65&&(side>0||s>=80))continue;
      const d=side*(w+.055);
      const kerb=(k,h)=>at(k,d,h);
      if(s>=portal&&s<back){
@@ -75,10 +74,6 @@ export function underpass(r,{beam,box,mat,panel,district},surface,boreMaterial){
        beam(kerb(s,.041),kerb(s,.359),.048,steel);
        beam(kerb(s,-.11),kerb(t,-.11),.052,halo);
        if(s%3===0)beam(kerb(s,.297),kerb(s,.369),.068,halo);
-       if(s>49&&side===1){
-         const k=.713*rise(77,92,s);
-         if(k>.052)block(s,t,-.075,d+k*.5,k+.126,.193,burgundy);
-       }
      }
    }
    if(s>=portal&&s<back){
@@ -113,15 +108,14 @@ export function underpass(r,{beam,box,mat,panel,district},surface,boreMaterial){
  const q=r.sample(portal-.33);
  panel('千厮门大桥 ↑',q.x,q.y+2.61,q.z,2.45,.474,
        {angle:q.heading+Math.PI,bg:'#135952',subtitle:'QIANSIMEN BRIDGE'});
- for(let s=17;s<=84;s+=10){
-   if(s>46&&s<68)continue;
-   const side=s>=68||s===17?1:-1,d=side*.89;
+ for(let s=17;s<46;s+=10){
+   const side=s===17?1:-1,d=side*.89;
    beam(at(s,d,.019),at(s,d,2.62),.068,steel);
    beam(at(s,d,2.436),at(s,.223*side,2.673),.059,wall);
    beam(at(s,.233*side,2.642),at(s,.6*side,2.642),.067,bulb);
  }
  for(const s of [74,82]){
-   const q=r.sample(s),g=terrainHeight(q.x,q.z);
+   const q=r.sample(s),g=district.soil.height(q.x,q.z)??-.72;
    if(q.y-g>.9){
      beam([q.x,g-.51,q.z],at(s,0,-.355),.547,wall);
      beam(at(s,-.76,-.381),at(s,.76,-.381),.296,wall);

@@ -1,4 +1,5 @@
 import * as siteTables from '../src/site-tables.js';
+import {packStructures} from './pack-structures.mjs';
 import {packBlocks,packNetwork} from './pack-blocks.mjs';
 import {transportNetwork} from '../data/transport-network.js';
 import {gzipSync} from 'node:zlib';
@@ -17,7 +18,7 @@ export async function surveysPlugin(out,root){
   site.buildingSurvey=Object.fromEntries(Object.entries(site.buildingSurvey)
     .map(([k,{heightUnits,heightMeters,method,levels}])=>[k,{heightUnits,heightMeters,method,levels}]));
   const table=new Map();
-  for(const [file,variable,rows] of [['city-buildings','cityBuildings',buildings],['transport-network','transportNetwork',packNetwork(transportNetwork)],['waterfront','survey',site]]){
+  for(const [file,variable,rows] of [['city-buildings','cityBuildings',buildings],['transport-network','transportNetwork',packNetwork(transportNetwork)],['waterfront','survey',site],['civil','structures',packStructures()]]){
     const bytes=Buffer.isBuffer(rows)?rows:Buffer.from(JSON.stringify(rows));
     if(!Buffer.isBuffer(rows))deepStrictEqual(JSON.parse(bytes),JSON.parse(JSON.stringify(rows)));
     const packed=gzipSync(bytes,{level:9});
@@ -27,6 +28,19 @@ export async function surveysPlugin(out,root){
     table.set(file,{variable,name});
   }
   return {name:'districts',setup(build){
+    build.onLoad({filter:/[/\\]src[/\\]structure-data\.js$/},()=>{
+      const {name}=table.get('civil');
+      return {resolveDir:root,contents:`
+        import {openStructures} from './src/structure-codec.js';
+        async function load(){
+          const bytes=await window.cqZip('${name}');
+          const city=openStructures(bytes);
+          bytes.buffer.transfer?.(0);
+          return city;
+        }
+        export let {decks,risers,fills,luminaires,seats,steps,depths}=await load();
+        export function discardStructures(){decks=risers=fills=luminaires=seats=steps=depths=null;}`};
+    });
     build.onLoad({filter:/[/\\]src[/\\]site-tables\.js$/},()=>{
       const vars=Object.keys(site),{name}=table.get('waterfront');
       return {resolveDir:root,contents:`

@@ -1,3 +1,5 @@
+import {mouth} from './ramp-layout.js';
+import {huangPiers,beamAxis,girderDepth,huangGirders} from './haunch.js';
 import {westJunction} from './scenic-roads.js';
 import {terrainHeight} from './geography.js';
 import {UNIT} from '../data/site-survey.js';
@@ -27,7 +29,7 @@ const continuations={
 const shoulders={
   crossing:[[414,458,1],[414,450,-1]],
   north:[[843,923.15,-1],[931.8,934,-1]],
-  peninsula:[[1,54,-1],[796,818,1]],
+  peninsula:[[1,54,-1]],
   south:[[3,59,-1]]
 };
 function pavements(r,{box,beam,district},{concrete,steel}){
@@ -123,8 +125,10 @@ export function huanghuayuan(r,kit,build){
  const at=(d,o,h=0)=>{
    const q=r.sample(d,o);return [q.x,q.y+h,q.z];
  };
- const footing=[12,73.8,161.3,248.8,336.3,391.3];
- const haunch=d=>.89+2.1*Math.max(0,1-Math.min(...footing.map(s=>Math.abs(s-d)))/42)**2;
+ const footing=huangPiers;
+ huangGirders(r,kit);
+ const brass=mat('#8a7760',{metalness:.47});
+ const lower=mat('#302f39'),paint=mat('#aba399',{metalness:.32});
  const walks=[[],[]];
  for(let d=0;d<414;d+=4.5){
    const u=Math.min(d+4.5,414),m=(u+d)*.5;
@@ -135,17 +139,27 @@ export function huanghuayuan(r,kit,build){
    strut(0,.132,.213,.24,steel);
    strut(0,.266,.15,.041,rim);
    for(const side of [1,-1]){
-     const x=side*2.62,depth=haunch(m);
-     strut(x,-.38-depth*.5,3.15,depth,concrete);
-     strut(x,-.39-depth,3.21,.12,up);
+     const drop=side*(edge-.51);
+     strut(drop,-.584,.121,.143,lower);
+     strut(drop,-.619,.112,.077,brass);
+     beam(at(m,drop,-.334),at(m,drop,-.729),.059,steel);
+     beam(at(m,drop-side*.441,-.371),at(m,drop,-.716),.052,steel);
+     beam(at(m,drop-side*.115,-.726),at(m,drop+side*.118,-.726),.055,brass);
+     if(mouth(m,r.sample(m),side)){
+       // Painted taper instead of a guard rail through the slip road.
+       strut(side*(edge-.73),-.041,1.45,.103,concrete);
+       continue;
+     }
      strut(side*(edge-.73),.016,1.45,.118,concrete);
      strut(side*(edge-.055),-.125,.14,.73,steel);
      strut(side*edge,-.16,.18,.068,rim);
      strut(side*(edge-.06),.49,.077,.081,rim);
      strut(side*(edge-.06),.324,.058,.071,steel);
      strut(side*3.995,.152,.16,.159,steel);
-     for(let k=0;k<3;k++){
-       const s=d+k*1.5;
+     strut(side*(edge-.06),.199,.035,.034,steel);
+     strut(side*(edge-.063),.513,.063,.026,paint);
+     for(let k=0;k<5;k++){
+       const s=d+k*.9;
        beam(at(s,side*(edge-.06),.166),at(s,side*(edge-.06),.508),.054,steel);
      }
      walks[side===1?0:1].push(at(d,side*4.613,.076));
@@ -159,18 +173,32 @@ export function huanghuayuan(r,kit,build){
    }
  }
  for(const p of walks)district?.path(p,1.18,true);
+ // The bearing table and the underside use the very same station and height.
  for(const d of footing){
-   const {x,y,z,heading}=r.sample(d);
+   const {heading}=r.sample(d);
    for(const s of [1,-1]){
-     const mid=2.62*s;
-     box(3.62,1.29,4.35,concrete,...at(d,mid,.28-y),heading);
+     const mid=beamAxis*s,[x,y,z]=at(d,mid);
+     const top=y-girderDepth(d);
+     kit.civil.section(x,z,heading,top-.128,top+.47,3.338,3.62,3.227,3.88,1);
+     for(const dir of [-1,1]){
+       const side=mid+dir*1.66;
+       beam(at(d-1.74,side,top-y+.136),at(d+1.74,side,top-y+.136),.083,rim);
+     }
      for(const off of [-.935,.935]){
-       const h=y-3.27;
-       box(2.99,h,.696,concrete,...at(d+off,mid,-y+h/2),heading);
-       for(const edge of [-1,1])beam(at(d+off,mid+1.49*edge,1.0-y),at(d+off,mid+1.49*edge,-3.525),.126,up);
+       const [u,,v]=at(d+off,mid);
+       kit.civil.column(u,v,heading,top-.235,2.813,.704,3.051,.844,true);
+       kit.civil.bearing(u,v,heading,top-.074,2.684,.745,.176);
+       const low=Math.max(1.34,kit.civil.soil(u,v)+.41);
+       if(top<=low)continue;
+       for(const edge of [-1,1]){
+         const a=at(d+off,mid+1.397*edge),b=at(d+off,mid+1.46*edge);
+         a[1]=low;b[1]=top-.382;
+         beam(a,b,.094,up);
+       }
      }
    }
  }
+
 }
 
 export function roadBoards(r,kit,at){
@@ -178,7 +206,7 @@ export function roadBoards(r,kit,at){
  const upright=mat('#484b52'),frame=mat('#3c554f'),led=mat('#e5fbff',{emissive:'#beecff',emissiveIntensity:1.54});
  function board(s,dir,text,sub,width,bg='#12604e'){
    const w=r.widthAt(s)*.5,yaw=r.sample(s).heading+(dir>0?Math.PI:0);
-   const h=2.81,off=dir*(w+.13),center=dir*w*.52;
+   const h=r.id==='jianggai'&&s===501?2.081:2.81,off=dir*(r.id==='crossing'&&s===1414?5.024:w+.13),center=dir*w*.52;
    beam(at(s,off,.05),at(s,off,h+.58),.109,upright);
    beam(at(s,off,h+.47),at(s,center-dir*width*.54,h+.47),.086,upright);
    beam(at(s,off,h-.3),at(s,center,h+.46),.071,upright);
@@ -203,7 +231,7 @@ export function roadBoards(r,kit,at){
    board(207,1,'重庆国金中心  ↑','CHONGQING  IFS',3.07,'#674037');
    board(395,-1,'重庆国金中心  ↗','CHONGQING  IFS',3.07,'#674037');
  }else if(r.id==='jianggai'){
-   board(45,1,'江溉大道  ↑','JIANGGAI AVE',3.34,'#185a83');
+   board(66,1,'江溉大道  ↑','JIANGGAI AVE',3.34,'#185a83');
    board(416,1,'溉澜溪站  ↑','GAILANXI   ·   9',3.66,'#7d3b32');
    board(501,1,'← 凤澜路　北滨二路 ↗','FENGLAN RD        BEIBIN 2ND RD',3.64,'#185a83');
    board(632,1,'北滨二路  ↑','BEIBIN 2ND RD',3.37);
@@ -228,6 +256,8 @@ export function roadBoards(r,kit,at){
  }else if(r.id==='north'){
    board(38,-1,'← 千厮门   黄花园 →','QIANSIMEN     HUANGHUAYUAN',3.45);
  }else if(r.id==='peninsula'){
+   board(767,1,'朝天门 ↑    长滨路 ↗','CHAOTIANMEN      TUNNEL',3.716,'#185a83');
+   board(1487,-1,'嘉滨路 ↑    长滨路 ↗','TUNNEL      CHANGBIN RD',3.786,'#185a83');
    board(514,1,'洪崖洞   朝天门 ↑','HONGYADONG     CHAOTIANMEN',3.61,'#593729');
    board(1150,-1,'朝天门   洪崖洞 ↑','CHAOTIANMEN     HONGYADONG',3.63,'#593729');
  }else if(r.id==='south'){

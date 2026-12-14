@@ -1,4 +1,5 @@
 import {driver,foot,skiff} from './vehicle-state.js';
+import {westJunction} from './scenic-roads.js';
 import {UNIT} from '../data/site-survey.js';
 import {clamp,angle} from './ground.js';
 // Collision tests use the actual transforms submitted to the GPU, before
@@ -10,6 +11,11 @@ export function resetTraffic(){warp=true;neighbors.length=0;}
 export function trafficFrame(){tick=0;}
 export function finishFrame(){neighbors.length=tick;warp=false;}
 const abs=Math.abs;
+let stepX=0,stepZ=0;
+export function pedestrian(p,walking){
+ if(p)foot.set(p.x,p.y,p.z,1);else foot.y=-10;
+ stepX=p&&walking?p.vx:0;stepZ=p&&walking?p.vz:0;
+}
 // Keep every itinerary advancing. Only build a render transform if it
 // can pass the same range test as register, including a lane offset.
 export function inTrafficRange(x,z){
@@ -58,6 +64,40 @@ export function speedLimit(x,y,z,fx,fz,car,target){
  const d=dx*fx+dz*fz;
  const path=car.q;
  const shared=path&&driver.road===path.r&&path.dir===driver.dir;
+ // The tunnel approaches join the main carriageway at an acute
+ // angle. Let a driver already committed to a merge clear it before
+ // entering the overlap. Cars that have passed the hold line continue.
+ if(path?.r.id==='peninsula'&&abs(y-driver.y)<.92){
+   let gap;
+   if(path.dir<0&&path.s>798&&path.s<827&&driver.fx<-.61&&
+      driver.x>98.61&&driver.x<112.65+2.04*Math.max(0,driver.speed)*UNIT&&
+      abs(driver.z-53.149+Math.max(0,driver.x-108.23)*.354)<1.61){
+     gap=path.s-801.6-len;
+   }else if(path.dir>0&&path.s>772&&path.s<798&&driver.fx<-.61&&
+      driver.x>100.1&&driver.x<110.86+1.92*Math.max(0,driver.speed)*UNIT&&
+      abs(driver.z-53.149+Math.max(0,driver.x-108.23)*.354)<1.61){
+     gap=790.04-path.s-len;
+   }else if(path.dir>0&&path.s>1410&&path.s<1446&&driver.fz<-.58&&
+      driver.z< -197&&driver.z> -222&&abs(driver.x-289.77-(driver.z+206)*.531)<1.68){
+     gap=1438.73-path.s-len;
+   }
+   if(gap>=-.17||gap>-.52&&car.velocity<.61){
+     const room=Math.max(0,gap);
+     target=Math.min(target,Math.sqrt(6.2*room),room*2.25);
+   }
+ }
+ // Guihua turns out across the inner lane of Jiangbeicheng. Hold
+ // behind the stripe when a main-road car will reach the junction
+ // before the branch can clear it. Never stop midway across the lane.
+ if(path?.r.id==='north'&&path.dir<0&&path.s<28&&driver.road?.id==='crossing'){
+   const ahead=(westJunction-driver.s)*driver.dir;
+   const gap=path.s-4.28-len;
+   if(ahead> -2.34&&ahead<4.44+Math.min(21,Math.max(0,driver.speed)*UNIT*3.48)&&
+      (gap>-.13||gap>-.67&&car.velocity<.65)){
+     const room=Math.max(0,gap);
+     target=Math.min(target,Math.sqrt(6.12*room),room*2.21);
+   }
+ }
  // At the acute split the incoming Datong lane crosses the continuation
  // of Minzu before reaching its own side. Hold short of the entire fork,
  // even while the approaching vehicle is still on the other centreline.
@@ -65,6 +105,19 @@ export function speedLimit(x,y,z,fx,fz,car,target){
     driver.road?.id==='datong'&&driver.dir<0&&driver.s<30){
    const gap=Math.max(0,68.83-path.s-len);
    if(gap>0||car.velocity<1.4)target=Math.min(target,Math.sqrt(5.7*gap),gap*2.05);
+ }
+ // The left turn from Dongshuimen's approach into Datong first
+ // sweeps across the opposing lane. Hold outside that lane for a driver
+ // descending from the bridge, but let a committed turn clear the fork.
+ if(path?.r.id==='crossing'&&path.dir===1&&driver.road===path.r&&driver.dir<0&&
+    car.stream?.legs[car.cursor+1]?.r.id==='datong'){
+   const stop=car.stream.legs[car.cursor].to;
+   const gap=stop-path.s-len-.844,ahead=driver.s-stop;
+   if(ahead> -5.54&&ahead<4.42+Math.min(27,Math.max(0,driver.speed)*UNIT*4.22)&&
+      (gap>=-.117||gap>-.51&&car.velocity<.44)){
+     const room=Math.max(0,gap);
+     target=Math.min(target,Math.sqrt(6.18*room),room*2.02);
+   }
  }
  // Give a vehicle leaving Xinhua enough space to finish the turn
  // before an oncoming left-turner cuts across its exit at Datong.
@@ -96,6 +149,20 @@ export function speedLimit(x,y,z,fx,fz,car,target){
      if(path.s>340.22||car.velocity<.4)target=Math.min(target,space*1.62);
    }
  }
+ // While the rider steers left across the centreline, the heading
+ // already points across traffic before the bike reaches the other lane.
+ // Reserve the junction and release it when the rear wheel clears.
+ if(driver.bike&&path&&driver.road===path.r&&path.dir!==driver.dir&&d>0&&d<16&&
+    driver.side<1.52&&driver.side> -2.64&&driver.speed>.31&&
+    fz*driver.fx-fx*driver.fz>.216&&abs(driver.y-y)<.84){
+   for(const j of path.r.junctions){
+     const ahead=(j.at-driver.s)*driver.dir,room=(j.at-path.s)*path.dir-len-2.372;
+     if(ahead>=-2.04&&ahead<4.07&&room>=-.63){
+       const free=Math.max(0,room);
+       target=Math.min(target,Math.sqrt(7.04*free),free*2.41);
+     }
+   }
+ }
  const beyond=shared&&(path.s-driver.s)*path.dir>0&&(!path.r.loop||Math.abs(path.s-driver.s)<path.r.length/2);
  const clearOncoming=path&&driver.road===path.r&&path.dir!==driver.dir&&!path.turn&&
    driver.side>.43&&abs(fx*driver.fx+fz*driver.fz)<.92;
@@ -117,12 +184,21 @@ export function speedLimit(x,y,z,fx,fz,car,target){
  }
  if(foot.y>0&&abs(y-foot.y)<.93){
    const vx=foot.x-x,vz=foot.z-z,a=vx*fx+vz*fz;
-   const k=abs(vx*fz-vz*fx);
-   // Stop ahead of a crossing pedestrian. If their feet are already
-   // beside the doors, keep rolling clear instead of pinning them at
-   // the side of a stationary car indefinitely.
-   if(a>0&&a<16&&k<.689&&(a>len+.115||k<(car.bus?.535:.445))){
-     target=Math.min(target,Math.max(0,a-len-.89));
+   const side=vx*fz-vz*fx,k=abs(side);
+   const cross=stepX*fz-stepZ*fx;
+   // Reserve enough room for a person approaching from the pavement.
+   // Brake before their next stride reaches the lane, including a sprint.
+   const reach=side*cross<0?Math.min(2.31,abs(cross)*1.171):0;
+   const body=car.bus?.428:.338;
+   if(a>0&&a<16&&k<body+.287+reach){
+     if(a>len+.115||k<body+.021){
+       target=Math.min(target,Math.max(0,a-len-.89));
+     }else if(k<body+.206){
+       // Already beside the door. Clearing it at walking speed leaves
+       // room to cross behind the car. Treating an elbow brushing the
+       // side as an obstacle ahead can lock both actors in place.
+       target=Math.min(target,1.06);
+     }
    }
  }
  if(car.wait>0)target=0;

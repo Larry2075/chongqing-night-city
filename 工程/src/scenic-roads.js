@@ -1,6 +1,7 @@
 // OpenStreetMap paired carriageways. Their common axis is used for the
 // retaining cut, lane geometry and physics, including the two real tunnels.
 import {connectors} from '../data/connectors.js';
+import {stationStreet} from './rail-approach.js';
 import {centralGrade} from './central-grade.js';
 import {lineIndex} from './spatial.js';
 import {transportNetwork} from '../data/transport-network.js';
@@ -26,6 +27,15 @@ function pair(a,b){
     axis.push(best>200?[x,z]:[(x+u)*.5,(z+v)*.5]);
   }
   return axis;
+}
+// Replace very tight clusters of junction nodes with a local arc. The
+// centreline has to clear both inner kerbs, including on the hairpin.
+// Tangents join the recorded roads. Station changes downstream < 2 cm.
+function fillet(x,z,r,a,b,n){
+  return Array.from({length:n+1},(_,i)=>{
+    const t=(a+(b-a)*i/n)*Math.PI/180;
+    return [x+r*Math.cos(t),z+r*Math.sin(t)];
+  });
 }
 function roundCorners(path){
   const out=[path[0]];
@@ -53,33 +63,67 @@ function gradeBreaks(path){
 function route(id,name,width,points,altitude,tunnel=()=>false){
   const raw=points.filter(([x,z],i)=>!i||Math.hypot(x-points[i-1][0],z-points[i-1][1])>.06);
   const simple=['crossing','south','north','peninsula','arch'].includes(id);
-  const p=simple?roundCorners(raw):gradeBreaks(roundCorners(raw)),xyz=[],at=[];
+  const p=simple?roundCorners(raw):gradeBreaks(roundCorners(raw));
+  if(id==='jianggai')stationStreet(p);
+  // Wuhong's westbound traffic and the merging Wujiang ramp use the
+  // same six-lane upper deck east of the truss abutment (x=-197.22).
+  if(id==='wujiang')for(const v of p)if(v[1]>860){
+    v[1]=lerp(v[1],bridgeZ(v[0]),rise(-227,-199,v[0]));
+  }
+  // Both carriageways continue east to the last box girder. Ease
+  // towards the Tenglong slip only once the straight lanes have split.
+  if(id==='tenglong')for(const v of p)if(v[0]<453&&v[1]<946)
+    v[1]=lerp(bridgeZ(v[0]),v[1],rise(420,453,v[0]));
+  // Follow the common Dongshuimen stay axis past both merge ramps.
+  // Ease out the sub-metre offsets of the paired road traces before
+  // the first pick-up, otherwise the last socket sits inside a lane.
+  if(id==='crossing')for(const v of p)if(v[0]>251)
+    v[1]=lerp(v[1],eastBridgeZ(v[0]),rise(251,266.1,v[0]));
+  // The paired quay has a long straight in plan. Keep intermediate
+  // elevations through the sag curve into the tunnel interchange.
+  if(id==='peninsula')for(let i=p.length-1;i>0;i--){
+    const [x,z]=p[i],a=p[i-1];
+    if(x>250&&z< -182&&z> -269&&Math.abs(z-a[1])>5)
+      p.splice(i,0,...gradeBreaks([a,p[i]]).slice(1,-1));
+  }
   // Keep historical station numbers for tunnel profiles and crosswalks.
   // Store the small cumulative correction instead of a second route.
+  // Full double precision keeps deck elevations, nearest-point tests and
+  // map paths bit-identical. Each station's ordinates share one buffer.
   const loss=new Float32Array(p.length);
+  const coords=new Float64Array(p.length*3),stations=new Float64Array(p.length);
+  let used=0,start=-1,end=-1;
   let distance=0,metricLength=0;
   for(let i=0;i<p.length;i++){
-    const [x,z]=p[i],y=altitude(x,z);
+    const [x,z]=p[i],datum=altitude(x,z);
+    const y=id==='wujiang'&&z>860?lerp(datum,archDeck(x)+.035,rise(-227,-199,x)):
+      id==='tenglong'&&x<441&&z<946?lerp(archDeck(x)+.035,datum,rise(420,441,x)):datum;
     if(i){
-      const prev=xyz.at(-1);
-      const d=Math.hypot(x-prev[0],z-prev[2],y-prev[1]);
+      const k=(used-1)*3;
+      const dx=x-coords[k],dy=y-coords[k+1],dz=z-coords[k+2];
+      const d=Math.hypot(dx,dz,dy);
       if(d<.025)continue;
       distance+=d;
-      metricLength+=Math.hypot((x-prev[0])*EAST_SCALE,(z-prev[2])*NORTH_SCALE,y-prev[1]);
+      metricLength+=Math.hypot(dx*EAST_SCALE,dz*NORTH_SCALE,dy);
     }
-    loss[xyz.length]=distance-metricLength;
-    xyz.push([x,y,z]);at.push(distance);
+    if(tunnel(x,z)){
+      if(start<0)start=used;
+      end=used;
+    }
+    loss[used]=distance-metricLength;
+    const k=used*3;
+    coords[k]=x;coords[k+1]=y;coords[k+2]=z;stations[used++]=distance;
   }
-  const start=xyz.findIndex(p=>tunnel(p[0],p[2])),end=xyz.findLastIndex(p=>tunnel(p[0],p[2]));
+  const xyz=coords.subarray(0,used*3),at=stations.subarray(0,used);
   const entry=start>=0?at[start]:Infinity,exit=end>=0?at[end]:Infinity;
   const length=at.at(-1);
   function point(d,out={}){
     let i=0,j=at.length-1;
     while(i<j-1){const m=(i+j)>>1;if(at[m]<=d)i=m;else j=m;}
-    const a=xyz[i],b=xyz[i+1],f=clamp((d-at[i])/(at[i+1]-at[i]),0,1);
+    const a=3*i,f=clamp((d-at[i])/(at[i+1]-at[i]),0,1);
     out.metricStation=lerp(at[i]-loss[i],at[i+1]-loss[i+1],f);
     out.metresRatio=1-(loss[i+1]-loss[i])/(at[i+1]-at[i]);
-    out.x=lerp(a[0],b[0],f);out.y=lerp(a[1],b[1],f);out.z=lerp(a[2],b[2],f);
+    out.x=lerp(xyz[a],xyz[a+3],f);out.y=lerp(xyz[a+1],xyz[a+4],f);out.z=lerp(xyz[a+2],xyz[a+5],f);
     return out;
   }
   const left={},right={};
@@ -96,10 +140,10 @@ function route(id,name,width,points,altitude,tunnel=()=>false){
   }
   function nearest(x,z,from=0,to=length){
     let best=Infinity,s=0;
-    for(let i=1;i<xyz.length;i++){
+    for(let i=1;i<at.length;i++){
       if(at[i-1]>to)break;
       if(at[i]<from)continue;
-      const [ax,,az]=xyz[i-1],dx=xyz[i][0]-ax,dz=xyz[i][2]-az;
+      const k=i*3,ax=xyz[k-3],az=xyz[k-1],dx=xyz[k]-ax,dz=xyz[k+2]-az;
       const t=clamp(((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz||1),0,1);
       const d=(x-ax-dx*t)**2+(z-az-dz*t)**2;
       if(d<best){best=d;s=lerp(at[i-1],at[i],t);}
@@ -145,6 +189,8 @@ export const downtownWays=[176968727,1499990185,831047026,1499990186,176330517,
 const zhonghua=connect(176968727);
 const start=[-119.824,-229.9365];
 const circuit=[start,...zhonghua.slice(7),...connect(...downtownWays.slice(1)),...zhonghua.slice(4,7),start];
+// Linjiang Branch Road into Bayi Road. Each way includes the corner.
+circuit.splice(circuit.findIndex(p=>p[0]===27.288),4,...fillet(25.7864,-110.337,4.04,53,-46,8));
 roadById.clear();
 
 const deck=coreHeight(27.25)+.035;
@@ -157,7 +203,10 @@ function throughGrade(x,z){
 }
 export function coastGrade(x,z){
  if(x<190&&z>-100)return jiabinGrade(x);
- return lerp(7.15,6.4,rise(5,-409,z));
+ const normal=lerp(7.15,6.4,rise(5,-409,z));
+ // Both tunnel ramps, the lower return and the two through lanes
+ // converge on the same lower junction above the waterfront.
+ return x>210?lerp(normal,3.733,rise(-193,-228,z)*rise(-270,-230,z)):normal;
 }
 export const routes={
  crossing:route('crossing','两江大桥',5.36,crossing,
@@ -181,6 +230,9 @@ central.widthAt=s=>2.56+.87*rise(linjiang-110,linjiang-43,s)*rise(branch-24,linj
 
 export const northStation=routes.north.nearest(...northern[0]);
 routes.north.widthAt=s=>2.89+2.45*rise(northStation-24,northStation+6,s);
+// Keep the start of the long steel run on a slab joint.
+export const dongJoint=419*3.35;
+export const dongStart=routes.crossing.sample(dongJoint).x;
 export const qianStation=routes.crossing.nearest(qiansimenX(278),278);
 export const westJunction=routes.crossing.nearest(-114.5,348.1);
 routes.crossing.widthAt=s=>5.36+2.48*rise(westJunction-6,westJunction-74,s);
@@ -210,8 +262,11 @@ function addConnection(a){
  // At the abrupt turn off Dongshuimen two almost collinear traces
  // beside the corner would otherwise force a sub-car-length radius.
  if(a.id==='longmen'){
+   path.splice(25,7,...fillet(570.84,-460.163,3.62,11,-176,14));
    path.splice(5,1);path.splice(3,1);
  }
+ if(a.id==='tenglong')path.splice(1,2,[330,928],[351,927.706],[382,927.272]);
+ if(a.id==='jianggai')path.splice(20,2,...fillet(-234.025,1279.672,5.95,154,64,9));
  const plan=roundCorners(path);
  let length=0;
  for(let i=1;i<plan.length;i++){
@@ -257,6 +312,12 @@ function addConnection(a){
    }
    return base(s)+extra;
  };
+ if(r.id==='tenglong'){
+   const narrow=r.widthAt;
+   r.widthAt=s=>s>142?narrow(s):lerp(8.88,a.width,rise(95,142,s));
+   r.sections.splice(0,1,[0,'朝天门大桥'],[r.nearest(420,926.74),'峡江路']);
+ }
+ if(r.id==='wujiang')r.widthAt=s=>lerp(base(s)+1.41*rise(410,439,s),8.88,rise(440,467,s));
  if(r.id==='jianggai')r.widthAt=s=>lerp(3.27,5.117,rise(32,104,s))+
     .599*rise(412,450,s)*rise(555,527,s)+1.39*rise(648,668,s);
  if(r.oneWay)r.widthAt=s=>a.width+.35*rise(14,0,s);
@@ -269,9 +330,9 @@ for(const c of connectors)addConnection(c);
 // and the first metres of the branch must agree across both lane widths.
 for(const {r,at} of junctions){
  const h=r.sample(at).y;
- for(let i=0;i<r.xyz.length;i++){
+ for(let i=0;i<r.at.length;i++){
    const d=Math.abs(r.at[i]-at);
-   if(d<8)r.xyz[i][1]=lerp(h,r.xyz[i][1],rise(1.62,8,d));
+   if(d<8)r.xyz[3*i+1]=lerp(h,r.xyz[3*i+1],rise(1.62,8,d));
  }
 }
 export function joining(r,s,pad=4.4){
@@ -300,8 +361,8 @@ const streets=Object.values(routes);
 function streetIndex(){
  const parts=[],edges=[];
  for(const [id,r] of streets.entries()){
-   for(let i=1;i<r.xyz.length;i++){
-     const [x,,z]=r.xyz[i-1],[u,,v]=r.xyz[i];
+   for(let i=1;i<r.at.length;i++){
+     const k=3*i,p=r.xyz,x=p[k-3],z=p[k-1],u=p[k],v=p[k+2];
      parts.push({x,z,dx:u-x,dz:v-z});
      edges.push(id,i);
    }
@@ -309,26 +370,32 @@ function streetIndex(){
  return {...lineIndex(parts,15),edges:Uint16Array.from(edges)};
 }
 const cells=streetIndex();
-export function roadAt(x,z,y=-1,only){
+export function roadAt(x,z,y=-1,only,out){
  const k=cells.bin(x,z);
  let best=225,r,i,t=0;
  for(let j=cells.offsets[k];j<cells.offsets[k+1];j++){
    const key=2*cells.ids[j],road=streets[cells.edges[key]];
    if(only&&road!==only)continue;
-   const index=cells.edges[key+1],a=road.xyz[index-1],b=road.xyz[index];
-   const dx=b[0]-a[0],dz=b[2]-a[2],u=x-a[0],w=z-a[2];
+   const index=cells.edges[key+1],p=road.xyz,a=3*(index-1);
+   const dx=p[a+3]-p[a],dz=p[a+5]-p[a+2],u=x-p[a],w=z-p[a+2];
    const v=clamp((u*dx+w*dz)*(1/(dx*dx+dz*dz||1)),0,1);
    let d=(u-dx*v)**2+(w-dz*v)**2;
-   if(y>=0)d+=Math.min(196,(a[1]+(b[1]-a[1])*v-y)**2*2.2);
+   if(y>=0)d+=Math.min(196,(p[a+1]+(p[a+4]-p[a+1])*v-y)**2*2.2);
    if(d<best){best=d;r=road;i=index;t=v;}
  }
  if(!r)return;
- const at=lerp(r.at[i-1],r.at[i],t),a=r.xyz[i-1][1];
- return {r,distance:Math.sqrt(best),at,height:a+t*(r.xyz[i][1]-a),
-   bore:Math.min(at-r.entry,r.exit-at)};
+ const at=lerp(r.at[i-1],r.at[i],t),a=r.xyz[3*i-2];
+ if(!out)out={};
+ out.r=r;out.distance=Math.sqrt(best);out.at=at;
+ out.height=a+t*(r.xyz[3*i+1]-a);
+ out.bore=Math.min(at-r.entry,r.exit-at);
+ return out;
 }
+// The common grade lookup is consumed synchronously. The optional
+// crossing probes below use separate records so they cannot mutate it.
+const benchSample={};
 export function streetBench(x,z,h){
- let near=roadAt(x,z);
+ let near=roadAt(x,z,-1,null,benchSample);
  if(!near)return h;
  // The Huanghuayuan deck passes above Jiabin Road. Under the viaduct
  // earthworks must follow the lower road even exactly on the bridge axis.
@@ -362,15 +429,21 @@ export function streetBench(x,z,h){
    const ramp=r.id==='crossing'&&at>(r.entry+r.exit)*.5?rise(.3,3.4,bore):rise(2,9,bore);
    return lerp(h,lerp(Math.min(height-.23,h),Math.max(cap,h),ramp),k);
  }
- if(r.loop)return lerp(h,height-.17,rise(3,.6,edge));
+ // The exact mesh cutter clears the kerbs separately. The former
+ // deep bed also left a waist-high step beside every open sidewalk.
+ if(r.loop)return lerp(h,height-.023,rise(3,.92,edge));
  if(r.link){
     // Keep the waterfalls, lower road, metro deck and river promenades
     // clear beneath the mountain approaches. Most of these roads are cut
     // into the slope, not laid flat on the roofs in the elevation grid.
     const high=h<height-1.12;
-    return lerp(h,high?Math.min(h,height-.27):height-.19,rise(5.2,.81,edge));
+    // At the rail portal the retaining wall replaces the walkable
+    // shoulder. Keep the cut low behind the stepped wing wall.
+    const portal=r.id==='jianggai'?rise(301,306,at)*rise(328,323,at):0;
+    return lerp(h,high?Math.min(h,height-.27):height-.034-.171*portal,rise(5.2,1.02,edge));
  }
- const limit=height-.18;
+ const recover=rise(.57,.29,Math.abs(h-height));
+ const limit=height-.18+.15*recover;
  if(r.id==='crossing'||r.id==='arch')return lerp(h,Math.min(limit,h),k);
  if((r.id==='south'||r.id==='north')&&h<limit&&h>2.5)h=lerp(h,limit,.72*k);
  return lerp(h,Math.min(h,limit),k);

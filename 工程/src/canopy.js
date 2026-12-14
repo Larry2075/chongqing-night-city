@@ -68,7 +68,9 @@ function clusters(){
  }
  // The four inner sprays supply a complete silhouette. Reuse the
  // corners of each one when its centre buckle falls under a pixel.
- for(let i=0;i<4;i++){
+ // The two crossed sprays are nearly perpendicular. Keep both at
+ // long distances so silhouettes never vanish when viewed side-on.
+ for(const i of [0,2,1,3]){
    const a=i*5;
    index.push(a,a+1,a+2,a,a+2,a+3);
  }
@@ -81,12 +83,17 @@ function foliageShader(){
       uniform float day,windTime;uniform vec3 sun;
       attribute vec3 anchor,span;
       varying vec2 st;
-      varying vec3 tint;
+      varying vec3 tint;flat varying float bloom,lavender;
       void main(){
         st=uv;vec3 p=anchor/16.;
         float a=fract(dot(p.xz,vec2(.4713,.7297)))*6.2832;
         float c=cos(a),s=sin(a);
-        vec3 q=position*span/512.;
+        vec3 q=position*abs(span)/512.;
+        bloom=0.;lavender=1.-step(0.,max(span.x,span.z));
+        if(min(span.x,span.z)<0.){
+          float spray=fract(float(gl_VertexID/5)*.38196601+2.3061*a);
+          bloom=(span.x<0.?1.:-1.)*(.47+.526*spray)*(.19+.81*day);
+        }
         q.xz=mat2(c,-s,s,c)*q.xz;
         vec3 n=normalize(q+.004);
         float wave=sin(windTime*1.806+p.x*.26+p.z*.131)+.48*sin(windTime*3.31+p.x*.39+q.y);
@@ -106,7 +113,7 @@ function foliageShader(){
     fragmentShader:`
       uniform sampler2D leaves;
       varying vec2 st;
-      varying vec3 tint;
+      varying vec3 tint;flat varying float bloom,lavender;
       void main(){
         // Fade the nearest branches as the view moves through them.
         // Keep regular geometry and the sun's orthographic shadow intact.
@@ -119,7 +126,17 @@ function foliageShader(){
         vec2 leaf=texture2D(leaves,st).rg;
         if(leaf.g<.315)discard;
         float k=leaf.r/max(.35,leaf.g);
-        gl_FragColor=vec4(tint*(.128+2.37*k*k),1.);
+        vec3 twig=tint;
+        if(abs(bloom)>.001){
+          float warm=abs(bloom);
+          float buds=smoothstep(.34,.624,k+.138*st.y-.08);
+          vec3 petal=bloom>.0?mix(vec3(.347,.009,.052),vec3(.877,.082,.246),st.y)
+                              :mix(vec3(.57,.123,.007),vec3(.94,.532,.058),st.y);
+          if(lavender>.5)petal=mix(vec3(.124,.047,.251),vec3(.52,.297,.927),st.y);
+          float spikes=lavender>.5?.913:bloom>.0?.82:.856;
+          twig=mix(tint*.832,petal*warm,spikes*buds);
+        }
+        gl_FragColor=vec4(twig*(.128+2.37*k*k),1.);
       }`
  });
 }
@@ -145,9 +162,15 @@ function tile(scene,m,list,branch){
     if(distance===Infinity){g.instanceCount=0;return;}
     g.instanceCount=count/6;
     const h=renderer.getRenderTarget()?.height||renderer.domElement.height;
-    const magnification=Math.min(1.5,Math.max(.51,h*Math.abs(camera.projectionMatrix.elements[5])/1470));
+    const mirror=camera.userData.riverReflection;
+    const magnification=Math.min(1.5,Math.max(mirror?.12:.51,h*Math.abs(camera.projectionMatrix.elements[5])/1470));
     const d=camera.isOrthographicCamera?0:distance/magnification;
-    if(d>268)g.setDrawRange(300,24);
+    // Reflections are filtered twice and distorted by waves. Preserve
+    // the crown envelope even when individual sprays are subpixel.
+    if(mirror){
+      if(d>112)g.setDrawRange(300,d>224?12:24);
+      else g.setDrawRange(0,d<28?168:60);
+    }else if(d>268)g.setDrawRange(300,d>542?12:24);
     else g.setDrawRange(0,12*(d<59?25:d<161?14:5));
   };
   scene.add(crown);

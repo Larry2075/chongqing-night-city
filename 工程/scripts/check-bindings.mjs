@@ -40,7 +40,7 @@ function replay(make,max){
  const prop=(location,locationSize=1)=>({location,locationSize});
  const fields={position:prop(0),tint:prop(2),instanceMatrix:prop(5,4),instanceColor:prop(max-1),inactive:prop(-1)};
  const program={id:1,getAttributes:()=>fields};
- const other={id:2,getAttributes:()=>({position:prop(1),instanceColor:prop(0)})};
+ const other={id:1847,getAttributes:()=>({position:prop(1),instanceColor:prop(0)})};
  const attr=(id,itemSize=3,rate=0)=>({id,itemSize,count:25,isInstancedBufferAttribute:!!rate,meshPerAttribute:rate});
  let index=attr(100,1);
  function check(p=program){

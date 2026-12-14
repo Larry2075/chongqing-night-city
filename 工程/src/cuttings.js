@@ -1,7 +1,9 @@
+import {passage,vaultSeat} from './chaotian-plan.js';
 import * as T from 'three';
 import {sideEntrance} from './hill-lanes.js';
 import {marketPaving} from './market-paving.js';
 import {juxian} from './juxian.js';
+import {flowerTerrace} from './flower-terrace.js';
 import {beibin} from './beibin.js';
 import {terraces} from './terraces.js';
 import {routes,roadAt,joining} from './scenic-roads.js';
@@ -55,7 +57,9 @@ export function cuttings({put,beam,mat,district,box,panel}){
  marketPaving({put,district},shader);
  juxian({put,beam,mat,district,box,panel},shader);
  beibin({put,beam,mat,district,box,panel},shader);
+ flowerTerrace({put,beam,mat,district,box,panel},shader);
  terraces({put,beam,mat,district,box},shader);
+ const bores=[passage(0),passage(1)],frame={},query={};
  let seed=1913;const random=()=>((seed=seed*16807%2147483647)/2147483647);
  for(const r of Object.values(routes)){
    if(!r.link||r.oneWay)continue;
@@ -66,23 +70,32 @@ export function cuttings({put,beam,mat,district,box,panel}){
      const flag=side<0?1:2;
      for(let i=0;i<span.length;i++){
        const s=Math.min(r.length,(i+.5)*3.35);
-       const q=r.sample(s,side*(r.widthAt(s)*.5+1.137));
+       const q=r.sample(s,side*(r.widthAt(s)*.5+1.137),frame);
        if(terrainHeight(q.x,q.z)<q.y-1.56)span[i]|=flag;
      }
      for(let d=.14;d<r.length;d+=1.46){
        const w=r.widthAt(d)*.5;
-       const at=(o,y)=>{const q=r.sample(d,side*(o+w));return [q.x,q.y+y,q.z]};
-       const foot=at(.847,0),probe=at(3.98,0);
-       const rise=terrainHeight(probe[0],probe[2])-foot[1];
-       const p=roadAt(foot[0],foot[2],foot[1]);
+       // Every probe in a cross-section shares a single road frame.
+       const q=r.sample(d,0,frame);
+       const at=(o,y)=>{const t=side*(o+w);return [q.x+t*q.fz,q.y+y,q.z-t*q.fx]};
+       // The base survey predates the road cuts. Follow the finished
+       // triangulation so a green ledge cannot span a slip road below.
+       const foot=at(.847,0),probe=at(4.19,0);
+       const slope=p=>(district.soil.height(p[0],p[2])??0)-foot[1];
+       const rise=slope(probe);
+       if(r.id==='tenglong'&&d<96||rise<.31||slope(at(2.52,0))<.041){prev=null;continue;}
+       const p=roadAt(foot[0],foot[2],foot[1],null,query);
        if(sideEntrance(r,d,side,1.07)||r.id==='longmen'&&side<0&&Math.abs(d-465)<4.88||r.id==='xinhua'&&side>0&&Math.abs(d-250)<4.1||joining(r,d,5.8)||p&&p.r!==r&&p.distance<p.r.widthAt(p.at)*.5+.7||
-          rise<.31||district.blocked(foot[0],foot[1]+.236,foot[2],.097)){
+          district.blocked(foot[0],foot[1]+.236,foot[2],.097)){
          prev=null;continue;
        }
-       const high=Math.min(5.67,rise*.94+.27),cap=at(.979,high),bottom=at(.849,-.19);
+       let toe=Math.min(-.19,slope(foot)-.089);
+       if(r.id==='minzu'&&d>=235&&d<262)
+          toe=Math.max(toe,vaultSeat(bores,foot[0],foot[2])-foot[1]);
+       const high=Math.min(5.67,rise*.94+.27),cap=at(.979,high),bottom=at(.849,toe);
        const k=xyz.length/3;
-       xyz.push(...bottom,...cap,...at(4.19,rise-.035));
-       for(const h of [-.19,high,high+.01])data.push(Math.round(d*32),Math.round(h*64),Math.round((high-h)*64));
+       xyz.push(...bottom,...cap,...at(4.19,rise-.146));
+       for(const h of [toe,high,high+.01])data.push(Math.round(d*32),Math.round(h*64),Math.round((high-h)*64));
        if(prev&&Math.abs(prev.high-high)<3.97){
           index.push(k-3,k-2,k,k,k-2,k+1,k-2,k-1,k+1,k+1,k-1,k+2);
           beam(prev.cap,cap,.084,trim);

@@ -35,7 +35,9 @@ export function signMaterial(styles) {
         if(dx.x*dy.y-dx.y*dy.x<0.)p.x=tileShape.x-p.x;
         vec2 gap=max(lo-p,p-hi);
         float mask=1.-smoothstep(.0,2.,max(gap.x,gap.y));
-        float lettering=texture2D(map,(p+box.xy)*tileShape.zw).r*mask;
+        float inkLevel=texture2D(map,(p+box.xy)*tileShape.zw).r;
+        // Keep close glyphs sharp without brightening far, mipmapped text.
+        float lettering=mix(smoothstep(.148,.822,inkLevel),inkLevel,smoothstep(.61,1.44,length(fwidth(p))))*mask;
         vec2 q=min(fract(tile),1.-fract(tile))*vec2(512.,128.);
         float edge=min(q.x,q.y);
         lettering=max(lettering,${frame});
@@ -70,7 +72,7 @@ export function streetSigns(put,tex) {
   function finish(){
     const cols=4,lines=Math.ceil(rows.length/cols);
     const m=signMaterial(styles);
-    m.map=tex(512*cols,128*lines,(c,id)=>{
+    const print=()=>{m.map=tex(512*cols,128*lines,(c,id)=>{
         const {text,vertical,subtitle,aspect}=rows[id];
         if(vertical){c.translate(512,0);c.rotate(Math.PI/2);c.scale(1,512/384);}
         const W=vertical?128:512,H=vertical?384:128;
@@ -87,7 +89,12 @@ export function streetSigns(put,tex) {
             c.fillText(subtitle,W/2,H*.77,W-58);
           }
         }
-    },[1,1],{count:rows.length,plain:false});
+    },[1,1],{count:rows.length,plain:false});};
+    if(tex.defer){
+      // Preserve UVs during batching. The real map is filled before
+      // static storage scans material textures, ahead of any draw.
+      m.map=new T.Texture();tex.defer(print);
+    }else print();
     const n=items.reduce((k,r)=>k+Number(!r.mesh),0);
     const positions=new Float32Array(n*12),uvs=new Float32Array(n*8);
     const indices=new Uint16Array(n*6);

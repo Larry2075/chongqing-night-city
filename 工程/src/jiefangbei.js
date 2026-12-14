@@ -174,23 +174,47 @@ function monument({put,tex,TICK,box,mat,district}){
 
 // One continuous material keeps grout and inlaid bands registered across
 // the plaza and all four streets. Geometry carries the actual street grade.
+// Barycentric contact on exactly the two triangles that span a pair
+// of pavement sections. Tapered entrances have variable widths and
+// crossfall, which a path radius and centreline cannot represent.
+function contact(strip){
+ return (x,z)=>{
+    for(let i=0;i+11<strip.length;i+=6){
+       for(let j=0;j<2;j++){
+         const a=i+3*j,b=a+3,c=b+3;
+         const u=x-strip[a],v=z-strip[a+2];
+         const bx=strip[b]-strip[a],bz=strip[b+2]-strip[a+2];
+         const cx=strip[c]-strip[a],cz=strip[c+2]-strip[a+2];
+         const det=bx*cz-bz*cx;
+         if(Math.abs(det)<1e-9)continue;
+         const m=(u*cz-v*cx)/det;
+         if(m< -1e-6||m>1.000001)continue;
+         const n=(v*bx-u*bz)/det;
+         if(n< -1e-6||m+n>1.000001)continue;
+         return (1-m-n)*strip[a+1]+m*strip[b+1]+n*strip[c+1];
+       }
+    }
+ };
+}
+
 function paving({put,district}){
   const v=[],st=[],indices=[];
   function piece(x,z,y,offset,travel){
     v.push(x,y,z);st.push(offset,travel);
     return v.length/3-1;
   }
-  const n=64;
+  const n=64,apron=[],boundaries=[];
   const middle=piece(cx,cz,floor,0,0);
   for(let i=0;i<=n;i++){
     const a=tau*i/n;
     const k=piece(cx+13.2*Math.sin(a),cz+13.2*Math.cos(a),floor,0,0);
-    if(i)indices.push(middle,k-1,k);
+    if(i){indices.push(middle,k-1,k);apron.push([v[k*3],v[k*3+2]]);}
+    boundaries.push(k);
   }
   for(const [j,points] of plazaArms.entries()){
     const [x,z]=points[0],zone=Math.hypot(x-cx,z-cz);
     const trace=[[cx+(x-cx)*8.7/zone,cz+(z-cz)*8.7/zone],...points];
-    const path=[];
+    const start=v.length;
     let length=0;
     const width=[3.59,2.88,3.55,3.05][j];
     for(let i=1;i<trace.length;i++){
@@ -200,8 +224,6 @@ function paving({put,district}){
       for(let q=i===1?0:1;q<=steps;q++){
         const t=q/steps;
         const x=ax+(bx-ax)*t,z=az+(bz-az)*t;
-        const y=centralGrade(x,z)+.028;
-        path.push([x,y,z]);
         const radius=end?width*Math.min(1,.52+(L-t*L)*.156):width;
         const off=end?Math.min(1,(L-t*L)*.42):1;
         for(const side of [-1,1]){
@@ -209,11 +231,31 @@ function paving({put,district}){
           piece(u,w,centralGrade(u,w)+.029+(1-off)*.015,side*radius,length+t*L);
         }
         const k=v.length/3;
-        if(path.length>1)indices.push(k-4,k-3,k-2,k-2,k-3,k-1);
+        if(v.length-start>6)indices.push(k-4,k-3,k-2,k-2,k-3,k-1);
       }
       length+=L;
     }
-    district.path(path,2.64,true);
+    const ring=[],strip=new Float32Array(v.slice(start));
+    const old=boundaries.length;
+    boundaries.push(-1);
+    for(let k=start;k<v.length;k+=6){
+      ring.push([v[k],v[k+2]]);boundaries.push(k/3);
+    }
+    for(let k=v.length-3;k>=start;k-=6){
+      ring.push([v[k],v[k+2]]);boundaries.push(k/3);
+    }
+    boundaries.push(boundaries[old+1]);
+    district.terrain(ring,contact(strip),true);
+  }
+  district.terrain(apron,floor,true);
+  let last=-1,low=-1;
+  for(const i of boundaries){
+     if(i<0){last=-1;continue;}
+     const x=v[3*i],y=v[3*i+1],z=v[3*i+2];
+     const h=district.soil.height(x,z)??(y-.45);
+     const j=piece(x,z,Math.min(y-.09,h-.263),st[2*i],st[2*i+1]);
+     if(last>=0)indices.push(last,low,i,i,low,j);
+     last=i;low=j;
   }
   const g=new T.BufferGeometry();
   g.setAttribute('position',new T.Float32BufferAttribute(v,3));

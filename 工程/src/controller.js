@@ -12,23 +12,26 @@ export function controls(g,m,root,action,mouseLook,enable){
  const touch=g.touch;
  const pad={x:0,y:0,gas:0,brake:0,hand:0,boost:false,look:false};
  let stick,layer,last=-1,label='',pointer=-1,hold=new Map();
- let padIndex=-1,held=0;
+ let padIndex=-1,held=0,moving=false;
  function sync(){
     if(!touch)return;
     layer.hidden=g.paused;
     if(g.paused)return;
-    if(last!==(g.boat?'boat':g.foot)){
-      last=g.boat?'boat':g.foot;
-      layer.classList.toggle('pedestrian',g.foot);
+    const scope=g.seat?.q.scope;
+    const mode=scope?'scope':g.train?'rail':g.boat?'boat':g.foot;
+    if(last!==mode){
+      last=mode;
+      layer.classList.toggle('pedestrian',g.foot&&!g.train);
       const lab=(id,text,sym)=>{
         const b=layer.querySelector('#'+id);
         b.innerHTML=symbols[sym]+'<span>'+text+'</span>';b.setAttribute('aria-label',text);
       };
-      lab('tcDoor',g.boat?'上岸':g.foot?'上车':'下车',g.foot?'drive':'walk');
-      lab('tcHand',g.boat?'减速':g.foot?'跳跃':'手刹',g.foot?'top':'hand');
-      lab('tcFast',g.foot?'奔跑':'加速','top');
+      lab('tcView',scope?'变倍':'视角','cam');
+      lab('tcDoor',scope?'退出':g.train?'离开':g.boat?'上岸':g.foot?'上车':'下车',g.foot?'drive':'walk');
+      lab('tcHand',g.train?'制动':g.boat?'减速':g.foot?'跳跃':'手刹',g.foot?'top':'hand');
+      lab('tcFast',g.train?'加速':g.foot?'奔跑':'加速','top');
     }
-    const tx=g.interact&&g.actionKey==='E'?g.interact:g.boat&&!g.job?'码头':g.job?'目标':g.foot?'互动':g.save.model===1?'接客':g.save.model===2?'跑腿':'接单';
+    const tx=g.interact&&g.actionKey==='E'?g.interact:g.boat&&!g.job?'码头':g.job?'目标':g.train?'回正':g.foot?'互动':g.save.model===1?'接客':g.save.model===2?'跑腿':'接单';
     if(label!==tx){
        label=tx;
        const b=layer.querySelector('#tcUse');
@@ -104,6 +107,9 @@ export function controls(g,m,root,action,mouseLook,enable){
         g.lookPad=!!(camX||camY);
         if(x)pad.x=x;else if(pointer===-1)pad.x=0;
         if(y)pad.y=-y;else if(pointer===-1)pad.y=0;
+        const motion=!!(x||y||camX||camY||btn(6)>.05||btn(7)>.05);
+        if(motion&&!moving)enable();
+        moving=motion;
         v.gas=Math.max(v.gas,btn(7));v.stop=Math.max(v.stop,btn(6));v.hand=Math.max(v.hand,btn(1));v.fast||=btn(5)>.33;
         pad.look=btn(4)>.5;
         let next=0;
@@ -116,11 +122,12 @@ export function controls(g,m,root,action,mouseLook,enable){
      }
    }
    if(Math.abs(pad.x)>Math.abs(v.turn))v.turn=pad.x;
-   if(g.foot){
+   if(g.foot&&!g.train){
      v.gas=Math.max(v.gas,pad.y);
      v.stop=Math.max(v.stop,-pad.y);
    }else{
      v.gas=Math.max(v.gas,pad.gas,pad.boost?1:0);v.stop=Math.max(v.stop,pad.brake);
+     if(g.train){v.gas=Math.max(v.gas,pad.y);v.stop=Math.max(v.stop,-pad.y);}
    }
    v.hand=Math.max(v.hand,pad.hand);v.fast||=pad.boost;
    g.lookBack=pad.look;

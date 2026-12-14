@@ -1,4 +1,6 @@
 import {standFittings} from './stalls.js';
+import {coreHeight} from '../data/site-survey.js';
+import {bankPoint,bankAngle} from './bank.js';
 import {marketFrame} from './market-frame.js';
 import {publicStairs,marketFloor as low,balconyFloor as high,cityFloor as top,laneFloor as street} from './market-route.js';
 
@@ -48,6 +50,12 @@ export function marketStairs({mat,box,beam,panel,district,details}){
    const n=dy?Math.ceil(dy/.1014):1;
    for(let j=0;j<n;j++){
       const t=(j+.5)/n;
+      const place=(t,h,w,depth)=>{
+        const [x,y,z]=at(t,h,0);
+        district.treads.box(...bankPoint([x,coreHeight(y),z]),w,depth,-bankAngle);
+      };
+      place(t,0,length/n+.006,span);
+      if(dy)place((j+.116)/n,.0115,.016,span-.076);
       box(length/n+.006,.145,span,j%5?slab:taupe,...at(t,-.0725,0));
       if(dy)box(.016,.015,span-.076,bronze,...at((j+.116)/n,.004,0));
    }

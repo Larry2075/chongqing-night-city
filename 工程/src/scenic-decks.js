@@ -1,16 +1,18 @@
+import {roadProfiles} from './road-profiles.js';
+import {avenueStrips} from './avenue-strips.js';
+import {qianForks} from './ring-forks.js';
 import {underpass,upperBank} from './qian-slip.js';
 import {crossSections} from './road-index.js';
 import {inGap} from './nanbin-bank.js';
 import {sideEntrance} from './hill-lanes.js';
 import {cuttings} from './cuttings.js';
-import {plant} from './plantings.js';
-import {verge,rail,kerb} from './sidewalks.js';
+import {opening} from './foreshore.js';
+import {corner,verge,rail} from './sidewalks.js';
 import {roadCode,streetPaint} from './asphalt.js';
 import {sunlight,day,gold} from './sun.js';
 import * as T from 'three';
-import {routes,westJunction,qianStation,joining} from './scenic-roads.js';
+import {routes,westJunction,qianStation,joining,dongJoint} from './scenic-roads.js';
 import {fringe,huanghuayuan,roadBoards} from './road-details.js';
-import {terrainHeight} from './geography.js';
 import {gridPosition} from './grid-position.js';
 
 // The strip is a continuous chain of shared cross-sections. Lane phase is
@@ -20,12 +22,19 @@ const common=`
  varying vec3 s;
 `;
 const vertex=common+`
- attribute vec3 station;
+ varying float depth;
+ attribute vec2 station;
+ uniform highp isampler2D profiles;
  void main(){
-   p=(modelMatrix*vec4(position,1.)).xyz;s=station/vec3(4096.,30.,4096.)+vec3(0.,932.,0.);
+   p=(modelMatrix*vec4(position,1.)).xyz;
+   int key=int(station.x)+32768;
+   vec2 section=vec2(texelFetch(profiles,ivec2(key&255,key>>8),0).xy);
+   s=vec3(section.x,station.y,section.y)/vec3(4096.,30.,4096.)+vec3(0.,932.,0.);
+   depth=max(0.,-s.z);
    gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
  }`;
 const pavement=common+`
+ varying float depth;
  ${roadCode}
  uniform vec2 tunnels,crossings;
  uniform vec3 turns[3];
@@ -44,6 +53,22 @@ const pavement=common+`
    float fine=1.-smoothstep(.018,.27,length(fwidth(p)));
    float grain=hash(floor(p.xz*44.));
    float salt=hash(floor(vec2(u*6.,v*1.55)));
+   if(depth>.0005){
+     // Fair-faced concrete behind the drip edge. Depth runs from the
+     // paving to the bottom of the fascia, even on a curved gradient.
+     vec3 normal=normalize(cross(dFdx(p),dFdy(p)));
+     vec2 q=vec2(v,abs(normal.y)>.65?u:p.y);
+     vec2 grit=texture2D(aggregateMap,q*.51).rg;
+     float damp=texture2D(aggregateMap,q*vec2(.371,.024)).r;
+     float joint=1.-smoothstep(.004,.018,abs(fract(v*.329+.5)-.5)*3.04);
+     float shade=.86+.25*normal.y;
+     float light=1.-smoothstep(.009,.018,abs(depth-.137));
+     vec3 wall=mix(vec3(.36,.34,.31),vec3(.168,.171,.179),smoothstep(.16,.32,depth));
+     wall*=shade*(.91+.257*grit.r-.248*smoothstep(.486,.671,damp)-.385*fine*joint);
+     wall*=1.-.63*(1.-smoothstep(.014,.037,abs(depth-.137)));
+     gl_FragColor=vec4(wall*mix(.153,1.,day)+vec3(.459,.19,.036)*light*(1.-day),1.);
+     return;
+   }
    float edge=w-abs(u);
    if(edge<-.003&&(wing>=0.||wing< -2.5)){
      float band=floor(edge*3.54);
@@ -83,6 +108,16 @@ const pavement=common+`
    float shoulder=paint(edge-.21,.037);
    float stripes=paint(fract(x+.5)-.5,.0125)*step(.3,x)*step(x,n-.18);
    stripes*=1.-smoothstep(.152,.18,abs(fract(v/3.72)-.5));
+   // Leave a broken yellow guide and an open white shoulder at the
+   // fork onto the two Chaotianmen ramps.
+   if(p.x>92.&&p.x<118.&&p.z>42.&&p.z<62.&&v>791.5&&v<805.){
+     if(u>0.)shoulder=0.;
+     divider*=paint(fract(v*.714)-.5,.234);
+   }
+   if(p.x>276.&&p.x<340.&&p.z< -123.&&p.z> -244.){
+     if(u<0.&&((v>1354.9&&v<1373.91)||(v>1426.9&&v<1466.)))shoulder=0.;
+     if(v>1437.&&v<1458.3)divider*=paint(fract(v*.674)-.5,.207);
+   }
    float paintFade=1.0-smoothstep(.65,2.28,length(fwidth(p)));
    float worn=(.79+.21*salt)*paintFade;
    // Sealant seams, drain grates and studded shoulder reflectors.
@@ -172,6 +207,12 @@ const pavement=common+`
 const tunnelWall=common+`
  void main(){
    float u=s.x,v=s.y,h=s.z;
+   if(h<-.033){
+     gl_FragColor=vec4(vec3(.048,.055,.059),1.);return;
+   }
+   if(p.z<0.&&h<1.607&&u>2.81){
+     ${qianForks.map(q=>`if(v>${q.a}&&v<${q.b})discard;`).join('\n')}
+   }
    vec2 uv=vec2(v*.94,h*2.68);
    vec2 f=abs(fract(uv)-.5),aa=clamp(fwidth(uv)*.41,.001,.04);
    vec2 seam=smoothstep(vec2(.483,.477)-aa,vec2(.488,.488)+aa,f);
@@ -210,57 +251,31 @@ export function buildAvenues(kit){
  const gold=mat('#bf8146',{emissive:'#ff9934',emissiveIntensity:.82});
  const glass=mat('#fff5d7',{emissive:'#ffe6be',emissiveIntensity:2.14});
  const jade=mat('#6ce2b5',{emissive:'#3cf2af',emissiveIntensity:1.47});
- const boreMaterial=new T.ShaderMaterial({side:T.DoubleSide,vertexShader:vertex,fragmentShader:tunnelWall});
+ const sections=roadProfiles();
+ const {profiles}=sections;
+ const boreMaterial=new T.ShaderMaterial({uniforms:{profiles},side:T.DoubleSide,vertexShader:vertex,fragmentShader:tunnelWall});
  function surface(positions,coords,columns,m,resolution,breaks){
    const g=new T.BufferGeometry();
-   // Cross-section to 1/4096 unit, station to 1/30 (all routes
-   // fit the shared [-160,2024] interval). Keep seams bit-identical.
-   const packed=new Int16Array(coords.length);
-   for(let j=0;j<coords.length;j++){
-     const v=Math.round(j%3===1?(coords[j]-932)*30:coords[j]*4096);
-     if(v>32767||v< -32768)throw Error('Invalid road coordinate '+coords[j]);
-     packed[j]=v;
-   }
-   g.setAttribute('station',new T.BufferAttribute(packed,3));
+   g.setAttribute('station',sections.pack(coords));
    const {center,scale}=gridPosition(g,positions,resolution);
-   crossSections(g,columns,breaks);
+   crossSections(g,columns,breaks,columns===4&&!!breaks);
    const obj=put(new T.Mesh(g,m),...center);
    obj.scale.setScalar(scale);
    obj.userData.noMerge=true;obj.userData.noReflection=true;
+   obj.userData.boreWall=m===boreMaterial||columns===2&&m.uniforms?.tunnels?.value.x>=0;
    return obj;
  }
- // Sample each cross section once. Both kerbs and the asphalt use
- // the exact same tangent. Scratch rows are reused across every route.
- let positions=new Float64Array(0),coords=positions,length=0;
- const q0={};
- function reserve(n){
-   if(length)throw Error('Unfinished street surface');
-   if(n*3>positions.length){
-     positions=new Float64Array(n*3);
-     coords=new Float64Array(n*3);
-   }
- }
- function vertexAt(s,x,h,w){
-   positions[length]=q0.x+x*q0.fz;coords[length++]=x;
-   positions[length]=q0.y+h;coords[length++]=s;
-   positions[length]=q0.z-x*q0.fx;coords[length++]=w;
- }
- function finish(count,mat,precision,breaks){
-   if(length>positions.length)throw Error('Street profile overrun');
-   if(length)surface(positions.subarray(0,length),coords.subarray(0,length),count,mat,precision,breaks);
-   length=0;
- }
+ const {carriage,paving,q0,reserve,vertexAt,finish}=avenueStrips(surface);
  const stone=cuttings(kit);
- plant(kit);
  for(const r of Object.values(routes)){
    const w=r.width/2,bridge=r.id==='arch'||r.id==='crossing',south=r.id==='south';
    const turns=new Float32Array(9).fill(-9999);
    r.junctions.forEach(({at},k)=>turns[k]=at);
    const material=new T.ShaderMaterial({side:T.DoubleSide,vertexShader:vertex,fragmentShader:pavement,
-     uniforms:{...streetPaint,turns:{value:turns},
+     uniforms:{...streetPaint,profiles,turns:{value:turns},
        crossings:{value:south?new T.Vector2(358.75,1581):r===routes.peninsula?new T.Vector2(654.51,702.06):new T.Vector2(-999,-999)},
        tunnels:{value:r===routes.qianUp?new T.Vector2(48,65):new T.Vector2(Number.isFinite(r.entry)?r.entry:-200,Number.isFinite(r.exit)?r.exit:-100)},
-       lanes:{value:r.link&&r.id!=='jianggai'?1:south||r.id==='arch'?3:2},wing:{value:r===routes.jianggai?2:r===routes.cangWest?-3:r.oneWay?-2:r.loop?-1:south?1:0}}});
+       lanes:{value:r.link&&r.id!=='jianggai'&&r.id!=='tenglong'?1:south||r.id==='arch'?3:2},wing:{value:r===routes.jianggai?2:r===routes.cangWest?-3:r.oneWay?-2:r.loop?-1:south?1:0}}});
    const sample={};
    const at=(d,l=0,h=0)=>{
      const q=r.sample(d,l,sample);
@@ -271,77 +286,20 @@ export function buildAvenues(kit){
    if(!r.loop)fringe(r,kit,build);
    roadBoards(r,kit,at);
    if(crossing)huanghuayuan(r,kit,build);
-   if(r.loop){
-     // Two low kerbs and paving, stitched to the road at every curve.
-     const path=[],slices=Math.ceil(r.length/.79);
-     reserve((slices+1)*8);
-     for(let i=0;i<=slices;i++){
-       const s=r.length*i/slices,w=r.widthAt(s)*.5;
-       const curb=joining(r,s,2.82)?.011:.069;
-       r.sample(s,0,q0);path.push([q0.x,q0.y+.029,q0.z]);
-       vertexAt(s,-w-.92,-.42,w);vertexAt(s,-w-.92,curb,w);
-       vertexAt(s,-w,curb,w);vertexAt(s,-w,.026,w);
-       vertexAt(s,w,.026,w);vertexAt(s,w,curb,w);
-       vertexAt(s,w+.92,curb,w);vertexAt(s,w+.92,-.42,w);
-     }
-     finish(8,material,128);
-     kit.district?.path(path,4.37,true);
-   }
-   for(let base=0;!r.loop&&base<r.length;base+=184){
-     const end=Math.min(r.length,base+184),n=Math.ceil((end-base)/1.42);
-     reserve((n+1)*2);
-     for(let i=0;i<=n;i++){
-       const d=base+(end-base)*i/n;
-       const side=r.widthAt(d)/2;
-       r.sample(d,0,q0);
-       vertexAt(d,-side,.026,side);vertexAt(d,side,.026,side);
-     }
-     finish(2,material,256);
-   }
+   carriage(r,material,kit.district);
    if(r===routes.cangWest)upperBank(r,kit);
    if(r===routes.qianUp){underpass(r,kit,surface,boreMaterial);continue;}
-   if(!r.loop&&r.id!=='arch'){
-     // Low continuous paving. The outer edge closes against the sloping
-     // terrain and the inner kerb descends at the two zebra crossings.
-     const breaks=[];
-     reserve(8*(Math.ceil(r.length/1.52)+3));
-     for(const sign of [-1,1]){
-       let live=false;
-       for(let d=0;d<=r.length+1.52;d+=1.52){
-         const s=Math.min(d,r.length),w=r.widthAt(s)*.5;
-         const walk=verge(r,s,sign);
-         // At a narrow driveway keep the footway, lowered to grade.
-         // Cutting the entire paving ribbon can expose the side of the
-         // embankment between the two independent sets of stations.
-         const apron=!walk&&sideEntrance(r,s,sign)&&!sideEntrance(r,s-4.2,sign)&&!sideEntrance(r,s+4.2,sign)
-           &&!joining(r,s,3.6);
-         const span=walk||(apron?r.link?.813:r.id==='north'&&sign<0?1.06:1.228:0);
-         if(!span){live=false;continue;}
-         const top=apron?.024:kerb(r,s);
-         r.sample(s,0,q0);
-         if(!live&&length)breaks.push(length/12);
-         vertexAt(s,(w+.001)*sign,.016,w);
-         vertexAt(s,(w+.006)*sign,top,w);
-         vertexAt(s,(w+span)*sign,top,w);
-         vertexAt(s,(w+span)*sign,-.834,w);
-         live=true;
-       }
-     }
-     finish(4,material,32,breaks);
-   }
+   paving(r,material,kit.civil.soil);
    for(let d=0;!r.loop&&d<r.length;){
      const q=r.sample(d),u=Math.min(r.length,d+3.35),mid=(d+u)*.5;
-     const onBridge=bridge&&(r.id==='arch'||d<414||(d>qianStation-21&&q.z>11)||q.x>299);
+     const onBridge=r.id==='tenglong'&&mid<94||r.id==='wujiang'&&mid>468||bridge&&(r.id==='arch'||d<414||(d>qianStation-21&&q.z>11)||mid>dongJoint);
      const w=r.widthAt(mid)*.5;
      const custom=r.id==='peninsula'&&q.x>=-164&&q.x<=36&&q.z>-50;
      const crosswalk=south&&(Math.abs(mid-358.75)<5.9||Math.abs(mid-1581)<6.0);
      if(!onBridge&&!custom&&!q.tunnel){
-       const a=at(d,0,-.104),b=at(u,0,-.104);
-       beam(a,b,.226,concrete);
-       const z0=Math.atan2(a[2]-b[2],b[0]-a[0]);
-       const pitch=Math.atan2(b[1]-a[1],Math.hypot(b[0]-a[0],b[2]-a[2]));
-       if(r!==routes.cangWest||mid<66.4)box(u-d+.1,.226,2*w+.38,black,...at(mid,0,-.109),z0).rotateZ(pitch);
+       kit.slabs.avenue(r,d,u);
        for(const side of [-1,1]){
+         if(r.id==='wujiang'&&side<0&&mid>452)continue;
          if(crossing&&Math.abs(mid-westJunction)<5.5&&side===-1)continue;
          if(north&&mid<4.5)continue;
          const path=verge(r,mid,side);
@@ -354,21 +312,19 @@ export function buildAvenues(kit){
          for(const s of [d,mid])beam(at(s,rim,.035),at(s,rim,.311),.052,steel);
          if(side===-1)beam(at(d,rim-.051,-.105),at(u,rim-.051,-.105),.038,gold);
        }
-       const g=terrainHeight(q.x,q.z);
-       if(!(r===routes.cangWest&&d>34&&d<58)&&!(r===routes.qingyun&&d>207&&d<236)&&q.y-g>.57&&Math.floor(d/3.35+.01)%3===0){
-         for(const o of [-w*.66,w*.66])beam(at(d,o,g-q.y-.45),at(d,o,-.15),.51,concrete);
-       }
      }
      d=u;
    }
    for(let d=5.5,i=0;d<r.length-1;d+=11,i++){
      const q=r.sample(d),s=i%2?-1:1;
-     if(r.id==='arch'||(crossing&&(d<414||d>qianStation-21||Math.abs(d-westJunction)<5.6)))continue;
+     if(r.id==='tenglong'&&d<103||r.id==='wujiang'&&(d>468||d>451&&s<0)||r.id==='arch'||(crossing&&(d<414||d>qianStation-21||Math.abs(d-westJunction)<5.6)))continue;
      if(north&&d<6)continue;
+     if(r.id==='jianggai'&&(d>457&&d<517||d>370&&d<390))continue;
+     if(r===routes.peninsula&&(s===1&&d>930&&d<1156||d>=1020&&d<=1059))continue;
      if(q.tunnel||(r.id==='peninsula'&&q.x>-164&&q.x<37&&q.z>-50))continue;
      if(south&&s===-1&&inGap(d,2.1))continue;
      if(south&&(Math.abs(d-358.75)<5||Math.abs(d-1581)<5))continue;
-     if(joining(r,d,5.8)||sideEntrance(r,d,s,.55))continue;
+     if(r.loop&&corner(d,s,.445)||opening(r,d,s,1)||joining(r,d,5.8)||sideEntrance(r,d,s,.55))continue;
      const sidewalk=verge(r,d,s);
      const side=s*(r.widthAt(d)*.5+(r.loop?.54:sidewalk?sidewalk-.156:.13));
      beam(at(d,side,.03),at(d,side,3.17),.071,steel);
@@ -381,22 +337,29 @@ export function buildAvenues(kit){
    const arch=[[-cover,-.04],[-cover,1.59],[-cover+.17,1.98],[-cover+.48,2.38],
      [-cover+.83,2.61],[0,2.79],[cover-.83,2.61],[cover-.48,2.38],[cover-.17,1.98],[cover,1.59],[cover,-.04]];
    const n=Math.ceil(span/1.68);
-   reserve(arch.length*(n+1));
+   // Close both shoulders below the gutter. The wearing course and
+   // concrete liner are sampled independently, and the kerb ends at
+   // each side opening. No view through to the river from the tyre.
+   const shell=[[-cover+.618,-.006],...arch,[cover-.618,-.006]];
+   reserve(shell.length*(n+1));
    for(let i=0;i<=n;i++){
      const d=r.entry+span*i/n;
      r.sample(d,0,q0);
-     for(let j=0;j<arch.length;j++){
-       const [x,h]=arch[j];
-       vertexAt(d,x,h,h);
+     for(let j=0;j<shell.length;j++){
+       const [x,h]=shell[j];
+       vertexAt(d,x,h,j===0||j===shell.length-1?-.04:h);
      }
    }
-   finish(arch.length,boreMaterial,192);
+   finish(shell.length,boreMaterial,192);
    for(let d=r.entry;d<r.exit;d+=4){
      const u=Math.min(r.exit,d+4);
      beam(at(d,0,.121),at(u,0,.121),.207,concrete);
      beam(at(d,0,.235),at(u,0,.235),.041,gold);
      for(const dir of [-1,1]){
-       beam(at(d,dir*(cover-.176),.2),at(u,dir*(cover-.176),.20),.35,concrete);
+       const cut=crossing&&dir>0&&qianForks.find(q=>u>q.a&&d<q.b);
+       const first=cut&&u>cut.b?cut.b:d,last=cut&&d<cut.a?cut.a:u;
+       if(!cut||d<cut.a||u>cut.b)
+         beam(at(first,dir*(cover-.176),.2),at(last,dir*(cover-.176),.20),.35,concrete);
        const off=dir*cover*.53;
        beam(at(d,off,2.57),at(u,off,2.57),.13,black);
        beam(at(d,off,2.48),at(Math.min(u,d+1.69),off,2.48),.107,glass);
@@ -405,6 +368,7 @@ export function buildAvenues(kit){
    for(let d=r.entry+14;d<r.exit-4;d+=30){
      for(const dir of [-1,1]){
        const k=dir*w*.50;
+       for(const s of [-1,1])beam(at(d,k+s*.216,2.326),at(d,k+s*.216,2.616),.045,steel);
        beam(at(d,k-.31,2.17),at(d,k+.31,2.17),.43,black);
        for(const s of [-1,1])beam(at(d-.242*dir,k+s*.109,2.197),at(d-.242*dir,k,2.072),.047,jade);
      }
@@ -425,5 +389,6 @@ export function buildAvenues(kit){
        {angle:yaw,bg:'#10524e',subtitle:south?'NANBIN LU':'QIANSIMEN TUNNEL'});
    }
  }
+ sections.finish();
  return stone;
 }

@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import './check-crystal.mjs';
 import * as T from 'three';
 import {obstacles} from '../src/obstacles.js';
 import {crossSections} from '../src/road-index.js';
-import {simpleCap} from '../src/skyline.js';
+import {simpleCap,skyline} from '../src/skyline.js';
 import {packedNormals} from '../src/surface-normals.js';
 import {tiledSurface} from '../src/grid-position.js';
 import {packFrames} from '../src/instance-palette.js';
@@ -22,6 +23,66 @@ for(const poly of [[[0,0],[0,2],[2,0]],[[0,0],[0,2],[2,3],[3,1]]]){
 for(const ring of [[],[[1,2],[3,4],[5,6]],[[1,1],[1,2],[4,3],[1,1]],
   [[1,1],[2,1],[1.2,1.2],[1,2]],[[0,0],[1,0],[2,1],[1,2],[0,1]]]){
  assert.equal(simpleCap(ring),null);
+}
+
+// Check the texture actually used by both drawing passes. The last edge of
+// each inner/outer ring must meet its own first corner. A roof across the
+// hole would violate the known projected area even with the right outline.
+{
+ const tiles=[],put=(o,x,y,z)=>{o.position.set(x,y,z);tiles.push(o);return o;};
+ const city=skyline(put);
+ const ring=[[0,0],[0,13],[15,13],[15,0]];
+ const court=[[2,5],[9,5],[9,9],[2,9]];
+ const corner=[[18,1],[18,6],[21,5],[20,3],[21,1]];
+ for(const [x,z,d] of [[-495.25,56.75,-3],[391.625,191.5,9]]){
+   const shifted=r=>r.map(([a,b])=>[x+a,z+b]);
+   for(const rings of [[ring,court],[corner]]){
+     city.add({x,z,base:11.44+d,bottom:8.812+d,top:22.113+d,heightMeters:30,
+       seed:235,type:2,floors:10,rings:rings.map(shifted)});
+   }
+   city.flush();
+ }
+ city.finish();
+ assert.equal(tiles.length,4);
+ for(let t=0;t<tiles.length;t+=2){
+   const wall=tiles[t],roof=tiles[t+1],a=wall.geometry,b=roof.geometry;
+   const {plots,headers}=wall.material.uniforms;
+   assert.equal(plots.value,roof.material.uniforms.plots.value);
+   const base=a.attributes.firstCorner.getX(0);
+   assert.equal(base,b.attributes.firstCorner.getX(0));
+   assert.equal(base,t===0?0:13);assert.equal(a.instanceCount,13);assert.equal(b.instanceCount,1);
+   assert.equal(headers.value,26);
+   assert.deepEqual(wall.position,roof.position);assert.deepEqual(wall.scale,roof.scale);
+   const [x,z,d]=t===0?[-495.25,56.75,-3]:[391.625,191.5,9];
+   const data=plots.value.image.data,v=[];
+   let face=0;
+   for(const r of [ring,court,corner]){
+     for(let i=0;i<r.length;i++,face++){
+       const row=4*(base+face),tag=data[row+2];
+       const next=row+4*(tag<0?tag:1);
+       const head=(headers.value+(tag<0?data[next+2]:tag))*4;
+       assert.equal(tag<0,i+1===r.length);
+       assert.equal(b.attributes.ordinal.getX(face),face);
+       for(const [k,j] of [[row,i],[next,(i+1)%r.length]]){
+         close(wall.position.x+wall.scale.x*data[k],x+r[j][0]);
+         close(wall.position.z+wall.scale.z*data[k+1],z+r[j][1]);
+       }
+       close((data[head]-data[head+2])/128,8.812+d,.5/128);
+       close(data[head]/128,11.44+d,.5/128);close(data[head+1]/128,22.113+d,.5/128);
+       assert.equal(data[head+3]>>4,10);
+       const p=new T.Vector3(data[row],data[head+1],data[row+1]);
+       assert(a.boundingSphere.containsPoint(p)&&b.boundingSphere.containsPoint(p));v.push(p);
+     }
+   }
+   let area=0;
+   for(let i=0;i<b.index.count;i+=3){
+     const [u,q,r]=[0,1,2].map(j=>v[b.index.getX(i+j)]);
+     area+=Math.abs((q.x-u.x)*(r.z-u.z)-(q.z-u.z)*(r.x-u.x))*.5/(128*128);
+   }
+   const projected=Math.abs(corner.reduce((sum,p,i)=>{
+     const q=corner[(i+1)%corner.length];return sum+p[0]*q[1]-p[1]*q[0];},0))*.5;
+   close(area,15*13-7*4+projected);
+ }
 }
 function sheet(n){
  const g=new T.BufferGeometry();
@@ -50,6 +111,30 @@ for(const cols of [2,3,5]){
    assert.equal(restarts,g.restarts);
    assert.equal(n,2*(cols-1)*(7-breaks.length));
  }
+}
+// Every edge of a closed footway must be incident to exactly two faces.
+// In particular no triangle is permitted to run across an opening.
+for(const gaps of [[],[3],[2,5]]){
+ const g=sheet(8*4),edges=new Map();
+ crossSections(g,4,gaps,true);
+ let a,b,faces=0,cuts=0;
+ for(const c of g.index.array){
+   if(c===65535){a=b=null;cuts++;continue;}
+   if(a!=null){
+     assert(new Set([a,b,c]).size===3);
+     for(const [v,w] of [[a,b],[b,c],[c,a]]){
+       const lo=Math.min(v,w),hi=Math.max(v,w);
+       assert(!gaps.some(row=>lo<row*4&&hi>=row*4));
+       const key=lo*32+hi;
+       edges.set(key,(edges.get(key)||0)+1);
+     }
+     faces++;
+   }
+   a=b;b=c;
+ }
+ assert.equal(cuts,g.restarts);
+ assert.equal(faces,8*(7-gaps.length)+4*(gaps.length+1));
+ assert([...edges.values()].every(n=>n===2));
 }
 assert.throws(()=>crossSections(sheet(7),2));
 assert.throws(()=>crossSections(sheet(8),2,[4]));

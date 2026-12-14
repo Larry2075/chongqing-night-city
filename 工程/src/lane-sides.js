@@ -26,7 +26,7 @@ export function laneSides({put,mat,beam,district},shader){
  }
  function road(r,points,width){
    const id=r.sourcewayId;
-   if(!graded(id)||id===533423647||id===464099743||id===754858721||id===1381166530)return;
+   if(!graded(id)||id===497715801||id===533423647||id===464099743||id===754858721||id===1381166530)return;
    const zone=Math.floor(points[0][0]/370)*200+Math.floor(points[0][2]/370);
    let b=bins.get(zone);
    if(!b)bins.set(zone,b={xyz:[],data:[],index:[]});
@@ -42,13 +42,16 @@ export function laneSides({put,mat,beam,district},shader){
           id===458576575&&s<233||id===1104926492&&s>65){last=null;continue;}
        const nx=side*dz/length,nz=-side*dx/length;
        const w=width*.5-.011,U=x+nx*w,V=z+nz*w;
+       // A retaining wall must end before the marked foot crossings or
+       // it becomes a kerb across the intersecting lanes of Qiantai Road.
+       if(U>234.1&&U<245.1&&V>905.31&&V<914.21){last=null;continue;}
        const near=roadAt(U,V);
        const deck=near&&near.distance<near.r.widthAt(near.at)*.5+.52;
        const onTop=deck&&y-near.height>2.51;
        if(deck&&!onTop&&near.height-y<.94){last=null;continue;}
        const ground=terrainHeight(U,V),bank=terrainHeight(U+nx*1.75,V+nz*1.75);
        const high=bank-y,low=Math.min(-.281,ground-y-.37);
-       const median=side<0&&(id===831047003||id===1526449546);
+       const median=side<0&&(id===1537557921||id===1537557922||id===736597538||id===810851430||id===831047003||id===1526449546);
        const fence=!median&&low<-.95&&high<-.5&&!onTop;
        const exposed=high>.414&&!onTop&&!district.blocked(U+nx*.14,y+.33,V+nz*.14,.13);
        // Deck faces only reach the underside where a lower route crosses.

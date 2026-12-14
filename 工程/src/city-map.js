@@ -1,12 +1,21 @@
+import {gailan} from '../data/gailan-basin.js';
+import {traceRing,insideRing} from './ring-contact.js';
+import {mapBackdrop} from './map-relief.js';
 import {marketWalks} from './market-network.js';
 import {galleryLoop,galleryTrail} from './kuixing-route.js';
 import {riverside,flights,stationAccess,northTrail} from './trails.js';
 import {ports} from './harbours.js';
 import {vesselTrack,fleet} from './cruisers.js';
 import {gardenPath} from './beibin.js';
-import {visits} from './visits.js';
+import {bridgeMapLines} from './bridge-trails.js';
+import {theatreWalk} from './theatre-approach.js';
+import {sciencePaths} from '../data/science-paths.js';
+import {theatrePaths} from '../data/theatre-paths.js';
+import {creekPaths} from '../data/creek-paths.js';
+import {parkPaths} from '../data/park-paths.js';
+import {science,meadowStop,bridgeVisits,visits,huixian,museum,skyline} from './visits.js';
 import {geo} from './geography.js';
-import {mainRoads,mapStreets,spawnPoint,starts,metres,clamp} from './ground.js';
+import {mainRoads,tracePassage,mapStreets,spawnPoint,starts,metres,clamp} from './ground.js';
 import {routes,qianStation,northStation} from './scenic-roads.js';
 import {neighbors} from './traffic-rules.js';
 const tau=Math.PI*2;
@@ -42,8 +51,15 @@ for(const [r,s,label]of [['jianggai',486,'溉澜溪站'],['qianUp',66,'千厮门
   pins.push({...routes[r].sample(s),r,s,id:pins.length,label});
 pins.push({x:-165.45,y:22.768,z:532.717,id:pins.length,label:'国金中心'});
 for(const v of ports)pins.push({...v.place,id:pins.length,label:v.label+'码头',pier:true});
+pins.push({...huixian.place,id:pins.length,label:huixian.label});
+pins.push({...museum.place,id:pins.length,label:museum.label});
+pins.push({...skyline.place,id:pins.length,label:skyline.label});
 const [cabinA,cabinB]=visits.filter(v=>v.cable);
-const footPaths=[...marketWalks,gardenPath,...ports.map(p=>p.flight),galleryLoop,galleryTrail,northTrail,riverside,...flights,...stationAccess];
+for(const v of bridgeVisits)pins.push({...v.place,id:pins.length,label:v.label});
+pins.push({...meadowStop.place,id:pins.length,label:meadowStop.label});
+pins.push({...science.place,id:pins.length,label:science.label});
+const parkWalks=creekPaths.concat(theatrePaths,sciencePaths).map(({p})=>p.map(([x,,z])=>({x,z})));
+const footPaths=[...parkWalks,theatreWalk,...bridgeMapLines,skyline.trail,museum.trail,huixian.trail,...marketWalks,gardenPath,...ports.map(p=>p.flight),galleryLoop,galleryTrail,northTrail,riverside,...flights,...stationAccess];
 const northArrow=(c,x,y,rotate,size,fill,edge)=>{
  c.save();c.translate(x,y);c.rotate(rotate);c.scale(size,size);
  c.beginPath();c.moveTo(0,-1.13);c.lineTo(.798,.794);c.lineTo(0,.464);c.lineTo(-.798,.794);c.closePath();
@@ -70,15 +86,47 @@ export function drawMap(ctx,a){
  // camera so every turn on screen matches the turn on the inset.
  const pt=(u,v)=>[cx+((u-x)*k-(v-z)*s)*l,cy-((u-x)*s+(v-z)*k)*l];
  c.save();c.translate(cx,cy);c.rotate(-yaw);c.scale(l,-l);c.translate(-x,-z);
- c.fillStyle=water;
- c.fillRect(-650,-520,1750,1970);
+ if(full){
+   mapBackdrop(c);
+   // Index grid continues outside the selectable area. Avoid drawing a
+   // rectangular coastline where the OpenStreetMap survey is clipped.
+   const spacing=350*(l<.146?2:l>1.72?.25:l>.52?.5:1);
+   c.beginPath();
+   for(let i=Math.floor((x-wide)/spacing);i<=(x+wide)/spacing;i++){
+     c.moveTo(i*spacing,z-wide);c.lineTo(i*spacing,z+wide);
+   }
+   for(let i=Math.floor((z-wide)/spacing);i<=(z+wide)/spacing;i++){
+     c.moveTo(x-wide,i*spacing);c.lineTo(x+wide,i*spacing);
+   }
+   line(c,'#abcde513',.89/l);
+ }
  c.beginPath();
  for(const ring of Object.values(geo.lands)){
     c.moveTo(ring[0][0],ring[0][1]);
     for(let i=0;i<ring.length;i++)c.lineTo(ring[i][0],ring[i][1]);
     c.closePath();
  }
- c.fillStyle=land;c.fill();c.lineJoin='round';line(c,'#77a3a5',1.26/l);
+ if(full){
+   c.fillStyle='#5672790a';c.fill();c.lineJoin='round';
+   c.rect(-650,-520,1750,1970);
+   c.fillStyle=water;c.fill('evenodd');
+   c.beginPath();
+   for(const ring of Object.values(geo.lands)){
+     for(let j=0;j<ring.length;j++){
+       const [x,z]=ring[j],[x0,z0]=ring[(j+ring.length-1)%ring.length];
+       if(x===x0&&(x===-650||x===1100)||z===z0&&(z===-520||z===1450))continue;
+       c.moveTo(x0,z0);c.lineTo(x,z);
+     }
+   }
+   line(c,'#7ab6c0bd',1.04/l);
+ }else{
+   c.fillStyle=land;c.fill();c.lineJoin='round';line(c,'#77a3a5',1.26/l);
+ }
+ if(x-wide< -178&&x+wide> -418&&z+wide>1167&&z-wide<1261){
+   c.beginPath();c.moveTo(...gailan[0]);
+   for(let i=1;i<gailan.length;i++)c.lineTo(...gailan[i]);
+   c.closePath();c.fillStyle=water;c.fill();line(c,'#79b4be',.82/l);
+ }
  c.beginPath();
  for(const {x:u,z:v,a} of groups.values()){
     if(Math.abs(u-x)>wide+tile*1.5||Math.abs(v-z)>wide+tile*1.5)continue;
@@ -99,8 +147,8 @@ export function drawMap(ctx,a){
  for(const road of mainRoads){
    c.beginPath();let first=true;
    const points=road.xyz;
-   for(let j=0;j<points.length;j++){
-     const u=points[j][0],v=points[j][2];
+   for(let j=0;j<points.length;j+=3){
+     const u=points[j],v=points[j+2];
      if(!full&&(Math.abs(u-x)>wide+17||Math.abs(v-z)>wide+17)){if(!first)c.lineTo(u,v);first=true;continue;}
      if(first)c.moveTo(u,v);else c.lineTo(u,v);
      first=false;
@@ -116,6 +164,16 @@ export function drawMap(ctx,a){
      for(const a of shape)c.lineTo(a.x,a.z);
    }
    line(c,'#a2cec4',1.68/l);
+   if(l>.74&&x-wide< -24&&x+wide> -280&&z-wide<248&&z+wide>184){
+     for(const cycle of [false,true]){
+       c.beginPath();
+       for(const {p,kind} of parkPaths)if(cycle===(kind===1)){
+         c.moveTo(p[0][0],p[0][2]);
+         for(let j=1;j<p.length;j++)c.lineTo(p[j][0],p[j][2]);
+       }
+       line(c,cycle?'#eb956e':'#a2cec4',Math.max(.627,(cycle?1.53:1.049)/l));
+     }
+   }
  }
  if(a.boat||a.harbours||l>.63||foot){
    c.fillStyle='#d5b083';
@@ -139,6 +197,26 @@ export function drawMap(ctx,a){
    const u=cabinA,v=cabinB;c.beginPath();c.moveTo(u.x,u.z);c.lineTo(v.x,v.z);
    c.setLineDash([2.51/l,4.05/l]);line(c,'#fac578',1.67/l);c.setLineDash([]);
  }
+ const beneath=!!(route?.circuit||!a.boat&&(p.ring||insideRing(p.x,p.z,p.y,.381)!=null));
+ if(beneath){
+   c.fillStyle=full?'#040d17a1':'#041420e1';c.fillRect(x-wide,z-wide,2*wide,2*wide);
+   c.beginPath();traceRing(c,x,z,wide);c.lineJoin='round';
+   line(c,'#09222a',Math.max(3.63,9.73/l));line(c,'#86aac2',Math.max(2.59,6.11/l));
+   line(c,'#365875',Math.max(1.97,3.95/l));
+ }
+ const tube=p.name?.startsWith('朝天门隧道 ·');
+ if(!beneath&&(tube||route?.river||full&&l>.376)){
+   if(tube&&!full){
+     c.fillStyle='#021624b9';c.fillRect(x-wide,z-wide,wide*2,wide*2);
+   }
+   for(let i=0;i<2;i++){
+     c.beginPath();tracePassage(c,i);
+     const lit=tube||route?.river,w=lit?Math.max(1.86,2.81/l):1.57/l;
+     line(c,'#153047',w+2.86/l);
+     if(!lit)c.setLineDash([3.2/l,3/l]);
+     line(c,i?'#eab165':'#66c8bc',w);c.setLineDash([]);
+   }
+ }
  if(route?.points?.length>1){
    c.beginPath();for(const u of route.points)c.lineTo(u.x,u.z);
    if(route.direct)c.setLineDash([5/l,5/l]);
@@ -158,7 +236,7 @@ export function drawMap(ctx,a){
    });
  }else{
    for(const pin of pins){
-     if(a.boat&&!pin.pier)continue;
+     if(beneath||tube||a.boat&&!pin.pier)continue;
      const [px,py]=pt(pin.x,pin.z);
      if(px<0||px>w||py<0||py>h)continue;
      if(aim&&Math.hypot(pin.x-aim.x,pin.z-aim.z)<9)continue;

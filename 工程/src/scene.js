@@ -1,3 +1,9 @@
+import {streetDetail} from './balconies.js';
+import {releaseGrades} from './hill-lanes.js';
+import {woodland} from './woodland.js';
+import {verges} from './verges.js';
+import {riverFlora} from './river-flora.js';
+import {meadow} from './meadow.js';
 import {releaseScratch} from './scratch.js';
 import {setupAggregate} from './asphalt.js';
 import {bcTexture,enableChannels,channel} from './texture-packing.js';
@@ -6,8 +12,10 @@ import {day,sun,gold,mode} from './sun.js';
 import {signAtlas} from './sign-atlas.js';
 import {buildPassers} from './passers.js';
 import {addHorizon} from './horizon.js';
+import {discardStructures} from './structure-data.js';
 import {discardTables} from './site-tables.js';
 import {corridorFacadeAudit} from './corridor-frontages.js';
+import {rampBeds} from './ramp-beds.js';
 import {innerGardens} from './gardens.js';
 import {packStreets} from './ground.js';
 import {bankAngle,onBank} from './bank.js';
@@ -24,7 +32,7 @@ import {coreHeight} from '../data/site-survey.js';
 import {windTime} from './plantings.js';
 import * as THREE from 'three';
 import {batchCity} from './batches.js';
-import {nightRenderer} from './night-optics.js';
+import {nightRenderer,detail} from './night-optics.js';
 import { assemble } from './chongqing.js';
 import {updateWaterfrontView} from './waterfront.js';
 import { createDistrict } from './district.js';
@@ -33,7 +41,7 @@ import { createDistrict } from './district.js';
 const canvas = document.querySelector('#gl');
 const mobileView = matchMedia('(pointer: coarse)').matches || innerWidth < 700;
 const requestedWidth = Number(new URLSearchParams(location.search).get('width')) || (mobileView ? 840 : 1440);
-const PW = Math.round(THREE.MathUtils.clamp(requestedWidth, 480, new URLSearchParams(location.search).has('master') ? 3840 : 1920));
+const PW = Math.round(THREE.MathUtils.clamp(requestedWidth, 480, mobileView?960:1440));
 const PH = Math.round(PW * 9 / 16);
 
 const LOOP = 12000;
@@ -43,7 +51,8 @@ R.setSize(PW, PH, false);
 R.outputColorSpace = THREE.SRGBColorSpace;
 R.toneMapping = THREE.NoToneMapping;
 const useBC=R.extensions.has('EXT_texture_compression_bptc')&&!new URLSearchParams(location.search).has('plainTextures');
-enableChannels(R.extensions.has('EXT_texture_compression_rgtc')&&!new URLSearchParams(location.search).has('plainTextures'));
+const blockMasks=R.extensions.has('EXT_texture_compression_rgtc')&&!new URLSearchParams(location.search).has('plainTextures');
+enableChannels(blockMasks);
 setupAggregate();
 const scene = new THREE.Scene();
 const NOINK = [], GLOW = [], TICK = [];
@@ -58,13 +67,20 @@ function mat(color,options={}){
   return cache.get(key);
 }
 const rnd = (() => { let s = 11; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
+// Rasterising hundreds of bilingual signs while the civil-engineering
+// buffers are still full raises the peak. Wait until fixtures are packed.
+const printQueue=[];
+tex.defer=f=>printQueue.push(f);
 function tex(w,h,paint,rep=[1,1],kind){
-  if(kind?.count)return signAtlas(kind,paint,mobileView);
+  if(kind?.count)return signAtlas(kind,paint,mobileView,!blockMasks);
   const canvas=document.createElement('canvas');
   const mask=kind==='mask';
   const scale = mask ? (mobileView?.50:.6875) : w===1024&&h===1024 ? (mobileView?.25:.3125) : w*h >= 1024*512 ? (mobileView ? .375 : .5)
     : mobileView && w*h >= 512*128 ? .75 : 1;
-  canvas.width=Math.round(w*scale);canvas.height=Math.round(h*scale);
+  // Plain RGBA has four times the cost of a BC7 surface. Keep a
+  // comparable texel budget on phones and GPUs without block compression.
+  const ratio=!mask&&!useBC&&w*h*scale*scale>=16384?.554:1;
+  canvas.width=Math.round(w*scale*ratio);canvas.height=Math.round(h*scale*ratio);
   const ctx=canvas.getContext('2d',{willReadFrequently:mask||useBC});ctx.scale(canvas.width/w,canvas.height/h);paint(ctx,w,h);
   let t;
   if(mask){
@@ -110,6 +126,7 @@ function releaseSites(){
   waterfrontRecords.clear();coreWaterfrontRecords.length=0;cityBuildings.length=0;
 }
 function releaseWays(){
+  discardStructures();
   for(const route of transportRoutes)route.points=null;
   transportRoutes.length=0;transportNetwork.roads.length=0;
 }
@@ -123,13 +140,24 @@ scene.add(ambient,moon,bounce);
 district.compact();
 export const roadMemory=packStreets();roadMemory.map=finishPlots(district.trace);
 innerGardens({box:kit.box,mat,district});
+roadMemory.beds=rampBeds(district);
+roadMemory.woods=woodland(scene,district);
+riverFlora(scene,district);
+district.soil.finish();
 await loading(84);
 const batches=batchCity(scene,mobileView,kit);
 const crowd=buildPassers(scene,district);
+batches.pedestrians=crowd.detail;
 batches.reflectionExclusions.push(addHorizon(scene),crowd.mesh,crowd.detail);
+const grasses=meadow(scene,district,mobileView);
+const roadside=verges(scene,district);
+batches.reflectionExclusions.push(grasses.group,roadside.deck);
+releaseGrades();
+for(const print of printQueue)print();
+printQueue.length=0;
 staticStorage(scene,batches.lightMap);
 await loading(92);
-const draw=nightRenderer(R,scene,PW,PH,mobileView,batches);
+const draw=nightRenderer(R,scene,PW,PH,mobileView,batches,useBC&&blockMasks);
 NOINK.length=GLOW.length=0;cache.clear();
 
 
@@ -161,8 +189,8 @@ export function tickWorld(sec){
   for(const tick of TICK)tick(sec*1000%LOOP,sec*1000,false);
 }
 export function render(camera,sec) {
-  lightCity();updateWaterfrontView(camera);
-  crowd.update(camera,sec);
+  lightCity();updateWaterfrontView(camera);streetDetail(camera);
+  crowd.update(camera,sec);grasses.update(camera,detail.value);roadside.update(camera);
   draw(camera,sec);
 }
 export {scene,R,batches,mobileView};

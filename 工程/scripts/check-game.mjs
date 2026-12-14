@@ -1,11 +1,18 @@
 import assert from 'node:assert/strict';
+import {ringSpot} from '../src/ring-trip.js';
+import {fitUnderground} from '../src/ring-contact.js';
+import {ringMesh} from '../src/ring-mesh.js';
+import {slipPath} from '../src/shore-cut.js';
+import {pathSampler,transportRoutes} from '../src/transport.js';
+import {courseSpot} from '../src/lower-ride.js';
 import {spawnPoint,starts} from '../src/ground.js';
-import {routes,junctions} from '../src/scenic-roads.js';
+import {routes,junctions,westJunction} from '../src/scenic-roads.js';
+import {trailPoint,trails} from '../src/offroad.js';
 import {planPath,activities,jobs,formatTime,loadProfile,persist} from '../src/contract.js';
 import {itinerary} from '../src/directions.js';
-import {visits,walkingPlace} from '../src/visits.js';
+import {visits,walkingPlace,walkingEntry} from '../src/visits.js';
 import {setDriver} from '../src/vehicle-state.js';
-import {speedLimit} from '../src/traffic-rules.js';
+import {speedLimit,pedestrian} from '../src/traffic-rules.js';
 import {commuters} from '../src/streams.js';
 import {marketWalks,marketWay} from '../src/market-network.js';
 import {inVehicle,skirt} from '../src/parked.js';
@@ -24,11 +31,30 @@ assert.equal(new Set(starts.map(s=>s.id)).size,starts.length);
 assert.equal(new Set(jobs.map(s=>s.id)).size,jobs.length);
 assert.equal(new Set(pins.map(s=>s.id)).size,pins.length);
 for(const p of pins)assert(xyz(p),p.label);
+for(const v of visits)assert.equal(walkingEntry(v.label),v);
+for(const alias of [...starts.map(s=>s.id),'__proto__','constructor','toString'])assert.equal(walkingEntry(alias),undefined);
+for(const [name,label] of Object.entries({clock:'解放碑广场',theatre:'重庆大剧院',foyer:'大剧院观江台',
+  crystal:'来福士水晶连廊',raffles:'来福士屋顶花园',gailan:'溉澜溪绿道',park:'朝天门大桥公园',
+  gate:'东水门古城门',jiangbei:'江北观光梯',danzishi:'弹子石观光梯',guild:'重庆湖广会馆'}))
+ assert.equal(walkingEntry(name)?.label,label);
 for(const j of junctions){
  assert(all.includes(j.r)&&all.includes(j.other)&&j.r!==j.other);
  assert(j.r.junctions.includes(j));
  assert(junctions.some(u=>j.other===u.r&&j.r===u.other&&u.stop===j.at&&u.at===j.stop));
  assert(checked(j.at)<=j.r.length&&checked(j.stop)<=j.other.length);
+}
+// Starting inside either Chaotianmen tube should lead via its exit,
+ // even when the destination would be closer through the rock.
+let via=0;
+for(const id of ['jiabin','changbin']){
+  const a=courseSpot(id,175);a.name='朝天门隧道';
+  for(const t of starts){
+    const goal=spawnPoint(t.id),path=planPath(a,goal,a);
+    assert(path.river&&!path.direct&&path.points.length>60&&path.points.every(xyz));
+    assert(checked(path.distance)>500&&delta(a,path.guide)<9);
+    for(let i=1;i<60;i++)assert(delta(path.points[i-1],path.points[i])<2.15);
+    via++;
+  }
 }
 let drives=0;
 for(const a of starts)for(const b of starts){
@@ -56,8 +82,10 @@ const floor={
   district:{transfers:[]},stand:(_x,y)=>y,legal:()=>true,
   info:(_x,_z,_y,road)=>({road,tunnel:false,bridge:false})
 };
+fitUnderground(ringMesh());
 function teleport(id,s,d,v){
- Object.assign(m,spawnPoint(id,s,d,v),{distance:0,impact:0,tyre:0,speed:0});
+ const t=trails.find(q=>q.id===id);
+ Object.assign(m,{ring:null},id==='ring'?ringSpot(s):courseSpot(id,s)||(t?{...trailPoint(t,0,floor),road:undefined}:spawnPoint(id,s,d,v)),{distance:0,impact:0,tyre:0,speed:0});
  g.foot=false;
 }
 const game=activities(g,m,p,floor,teleport,()=>{g.foot=true;});
@@ -138,6 +166,8 @@ for(const v of visits){
  const path=planPath(v.parking,v,null,true);
  assert(path.walking&&path.distance>0,v.label);
 }
+import {checkQuays} from './check-quays.mjs';
+checkQuays();
 let passages=0;
 for(const a of ports){
  const b=boat(a),p=ashore(a);
@@ -185,12 +215,57 @@ assert.equal(walkingPlace({x:-52.47,y:5.95,z:-2.05}).label,'嘉滨路');
  assert.equal(proposed(),0);
  player.road=routes.cangbai;
  assert.equal(proposed(),3);
+ player.road=routes.crossing;player.speed=10;player.s=westJunction-8;
+ other.q.r=routes.north;other.q.s=5.12;
+ assert.equal(proposed(),0); // left turn into Guihua
+ other.q.s=2;
+ assert.equal(proposed(),3); // already crossing, clear the junction
+ other.q.s=5.12;player.s=westJunction+3;
+ assert.equal(proposed(),3);
+ const tie=routes.crossing.junctions.find(j=>j.other===routes.datong).at;
+ const left={cursor:0,velocity:2.06,q:{dir:1,r:routes.crossing,s:tie-1.62},
+   stream:{legs:[{r:routes.crossing,to:tie},{r:routes.datong}]}};
+ const turn=()=>speedLimit(6,0,5,1,0,left,3);
+ player.s=tie+11;player.dir=-1;
+ assert.equal(turn(),0);
+ player.dir=1;assert.equal(turn(),3);
+ player.dir=-1;player.s=tie-6;assert.equal(turn(),3);
+ player.s=tie+3;left.q.s=tie-.93;assert.equal(turn(),3);
+ // A rider leaving Beibin for Jianggai crosses the inner lane
+ // before the bike is actually beyond the road centreline.
+ const at=routes.north.junctions.find(j=>j.other===routes.jianggai).at;
+ Object.assign(player,{road:routes.north,dir:1,bike:true,s:at-.7,side:1,fx:-.52,fz:.854,speed:5});
+ const opposed={q:{r:routes.north,dir:-1,s:at+3.18},velocity:2.12};
+ const meeting=()=>speedLimit(2.2,0,4,0,-1,opposed,3);
+ assert.equal(meeting(),0);
+ player.s=at+4;
+ assert.equal(meeting(),3);
+ player.s=at-.7;player.fx=0;player.fz=1;
+ assert.equal(meeting(),3);
+ player.bike=false;
  player.road=routes.qingyun;player.speed=9;
  assert(speedLimit(-3,0,2,1,0,{},3)<3);
  assert.equal(speedLimit(-.78,0,1.2,1,0,{},3),3);
 }
 setDriver({x:1e5,z:1e5,y:1e4});
-const fleet=[],step=commuters(fleet),calls=new Map();
+// A vehicle yielding in front must not also stop beside a shoulder.
+for(const bus of [false,true]){
+ const x=0,y=23,z=0,car={bus};
+ const pedestrianAt=(x,z,vz=0)=>pedestrian({x,y,z,vx:0,vz},true);
+ const limit=()=>speedLimit(x,y,z,1,0,car,4);
+ pedestrianAt(1.4,.16);
+ assert.equal(limit(),0);
+ pedestrianAt(.13,bus?.53:.4416);
+ assert(limit()>0&&limit()<2);
+ pedestrianAt(2.7,1.6,-1.88);
+ assert(limit()<1.2);
+ pedestrianAt(2.7,1.6,1.88);
+ assert.equal(limit(),4);
+ pedestrianAt(2.7,1.6);
+ assert.equal(limit(),4);
+ pedestrian(null,false);
+}
+const fleet=[],step=commuters(fleet,slipPath(transportRoutes,pathSampler)),calls=new Map();
 const buses=fleet.filter(c=>c.bus&&c.q.r===routes.peninsula);
 const ignore=()=>{};
 for(let i=0;i<5100;i++){
@@ -218,4 +293,4 @@ raw=JSON.stringify({records:{qian:{best:12.34,stars:-9},hongya:{best:0,stars:1e1
 assert.deepEqual(loadProfile().records,{qian:{best:12.34,stars:1,times:1},hongya:{best:0,stars:3,times:1}});
 globalThis.localStorage={setItem(){throw Error('storage unavailable');}};
 assert(!persist(save));delete globalThis.localStorage;
-console.log(JSON.stringify({drives,jobs:jobs.length,orders,visits:visits.length,passages,ports:ports.length,gates:regatta.length,busStops:calls.size}));
+console.log(JSON.stringify({drives,via,jobs:jobs.length,orders,visits:visits.length,passages,ports:ports.length,gates:regatta.length,busStops:calls.size}));

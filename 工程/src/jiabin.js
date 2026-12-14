@@ -188,6 +188,7 @@ export function buildJiabin({mat,box,put,beam,panel,district,rnd}){
     const x=-167+rnd()*135,d=5.3+rnd()*17,z=jiabinZ(x)-d;
     if(x>-108&&x<-67&&d<17)continue;
     let y=terrainHeight(x,z),r=.74+1.16*rnd();
+    if(x> -127.1&&x< -116&&z> -29.74&&z< -16.9)continue;
     if(x>=-57.6&&x< -36&&d<7.42){
        if(d<6.069)continue;
        y=Math.max(floor+.68,y);r=Math.min(1.57,r);
@@ -206,6 +207,7 @@ function cliffBanyans(walk,beam,mat){
   let seed=37319;
   const rnd=()=>((seed=seed*16807%2147483647)/2147483647);
   function clear(x,y,z,r){
+    if(x-r< -119&&x+r> -125.63&&z+r> -28.94)return false;
     for(let i=1;i<walk.length;i++){
       const p=walk[i-1],b=walk[i];
       const dx=b[0]-p[0],dy=b[1]-p[1],dz=b[2]-p[2];
